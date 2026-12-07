@@ -3,6 +3,7 @@ import 'animate.css'
 import { Toaster, toast } from 'sonner'
 import { AlertTriangle, CheckCircle2, ExternalLink, FileCheck2, Info, Loader2, RefreshCw, Search, Stamp, X } from 'lucide-react'
 import { Card } from '@/components/ui/card'
+import { BotonCsv, BotonPdf, EncabezadoImpresion } from '@/components/Exportar'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { StatusModal, type StatusModalType } from '@/components/StatusModal'
@@ -10,7 +11,7 @@ import { Archivos, AvisoProveedor, Encabezado, EstadoBadge, MonedaTc, NavCfdi, u
 import { cn } from '@/lib/utils'
 import { gradientBtnCls, inputCls, useTheme } from '@/lib/ui'
 import {
-  abrirEnVentana, borradorPath, coincide, esperarTrabajo, formatFecha, formatMoney, getArchivo, getPendientes, getProveedor, prepararFactura, timbrarFactura,
+  abrirEnVentana, borradorPath, coincide, esperarTrabajo, formatFecha, formatMoney, getArchivo, getPendientes, getProveedor, pendientesCsv, prepararFactura, timbrarFactura,
   type Cfdi, type OpcionesMoneda, type Pendiente, type Pendientes, type Preparado, type Proveedor,
 } from '@/lib/cfdi'
 
@@ -98,10 +99,10 @@ function App() {
 
   const d = prep.data
   return (
-    <div className="min-h-screen bg-slate-50/50 p-2 sm:p-4 lg:p-8 flex justify-center items-start font-sans w-full">
+    <div className="min-h-screen bg-slate-50/50 p-2 sm:p-4 lg:p-8 print:p-0 flex justify-center items-start font-sans w-full">
       <Toaster position="top-center" richColors />
-      <Card className="w-full bg-gradient-to-b from-[#F3F9FD] to-white border border-slate-200 rounded-[20px] overflow-hidden p-3 sm:p-5 lg:p-8 relative animate__animated animate__fadeIn animate__faster">
-        <div className="absolute top-0 left-0 right-0 h-15 bg-gradient-to-b from-theme-light to-transparent pointer-events-none z-0"></div>
+      <Card className="w-full bg-gradient-to-b from-[#F3F9FD] to-white border border-slate-200 rounded-[20px] overflow-hidden p-3 sm:p-5 lg:p-8 print:p-0 print:border-0 print:shadow-none print:rounded-none print:bg-none print:bg-white relative animate__animated animate__fadeIn animate__faster">
+        <div className="absolute top-0 left-0 right-0 h-15 bg-gradient-to-b from-theme-light to-transparent pointer-events-none z-0 print:hidden"></div>
         <Encabezado icon={Stamp} titulo="CFDI por timbrar" subtitulo="Facturas de Books que deberían tener CFDI: revisa la vista previa y timbra" theme={theme} setTheme={setTheme}
           acciones={<Button variant="outline" onClick={() => void load()} disabled={loading} className="flex-1 lg:flex-none h-11 px-4 rounded-lg border-slate-200 text-slate-700 gap-2"><RefreshCw className={cn('w-4 h-4', loading && 'animate-spin')} />Actualizar</Button>} />
         <NavCfdi actual="pendientes" />
@@ -110,7 +111,11 @@ function App() {
         <div className="relative z-10 grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] gap-4 items-start" inert={timbrando.activo}>
           {/* ── Lista ── */}
           <section className="border border-slate-200 rounded-xl bg-white p-3 sm:p-4 min-w-0">
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <EncabezadoImpresion titulo="CFDI por timbrar" lineas={[
+              [todas ? 'Todas las facturas de Books' : 'Facturas de Prebills', lista?.momento === 'al_pagar' ? 'se timbra al cobrar (PUE)' : lista?.momento === 'al_facturar' ? 'se timbra al facturar (PPD)' : '',
+                texto.trim() && `Búsqueda: "${texto.trim()}"`].filter(Boolean).join(' · '),
+            ]} />
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3 print:hidden">
               <div className="flex gap-1 bg-slate-50 p-1 rounded-lg border border-slate-200" role="radiogroup" aria-label="Qué facturas">
                 {[{ v: false, l: 'De Prebills' }, { v: true, l: 'Todas las de Books' }].map(o => (
                   <button key={o.l} type="button" role="radio" aria-checked={todas === o.v} onClick={() => setTodas(o.v)}
@@ -121,6 +126,10 @@ function App() {
                 <Search className="w-4 h-4 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                 <Input className={cn(inputCls, 'pl-8 pr-8')} placeholder="Buscar factura o cliente" value={texto} onChange={e => setTexto(e.target.value)} aria-label="Buscar" />
                 {texto && <button type="button" aria-label="Borrar búsqueda" className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400" onClick={() => setTexto('')}><X className="w-4 h-4" /></button>}
+              </div>
+              <div className="flex gap-2">
+                <BotonCsv nombre={`CFDI por timbrar ${new Date().toISOString().slice(0, 10)}`} csv={() => pendientesCsv(filas)} disabled={!filas.length} className="h-9" />
+                <BotonPdf titulo={`CFDI por timbrar ${new Date().toISOString().slice(0, 10)}`} disabled={!filas.length} className="h-9" />
               </div>
             </div>
             {error && <p role="alert" className="text-xs text-red-700 mb-2">{error}</p>}
@@ -150,7 +159,7 @@ function App() {
           </section>
 
           {/* ── Vista previa ── */}
-          <section ref={detalleRef} className="border border-slate-200 rounded-xl bg-white p-3 sm:p-4 min-w-0">
+          <section ref={detalleRef} className="border border-slate-200 rounded-xl bg-white p-3 sm:p-4 min-w-0 print:hidden">
             {!sel ? <p className="text-sm text-slate-500 flex items-center gap-1.5"><Info className="w-4 h-4" />Elige una factura para ver cómo quedaría su CFDI.</p>
               : prep.loading ? <p role="status" className="text-sm text-slate-600 flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin text-theme-text" />Armando el CFDI con los datos de Books…</p>
               : prep.error ? <p role="alert" className="text-sm text-red-700">{prep.error}</p>
