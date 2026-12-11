@@ -1,21 +1,23 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import 'animate.css'
 import { Toaster, toast } from 'sonner'
-import { AlertTriangle, CheckCircle2, ExternalLink, FileCheck2, Info, Loader2, RefreshCw, Search, Stamp, X } from 'lucide-react'
+import { CheckCircle2, ExternalLink, FileCheck2, Info, Layers, Loader2, RefreshCw, Search, Stamp, X } from 'lucide-react'
 import { Card } from '@/components/ui/card'
 import { BotonCsv, BotonPdf, EncabezadoImpresion } from '@/components/Exportar'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { StatusModal, type StatusModalType } from '@/components/StatusModal'
-import { Archivos, AvisoProveedor, Encabezado, EstadoBadge, MonedaTc, NavCfdi, urlEmitido } from '@/components/Comun'
+import { Archivos, AvisoProveedor, Encabezado, EstadoBadge, Mensajes, MonedaTc, NavCfdi, SelectorReceptor, urlEmitido } from '@/components/Comun'
+import { PanelAgrupado, PanelDivision } from '@/components/Fase3'
 import { cn } from '@/lib/utils'
 import { gradientBtnCls, inputCls, useTheme } from '@/lib/ui'
 import {
-  abrirEnVentana, borradorPath, coincide, esperarTrabajo, formatFecha, formatMoney, getArchivo, getPendientes, getProveedor, pendientesCsv, prepararFactura, timbrarFactura,
+  abrirEnVentana, borradorPath, coincide, esperarTrabajo, etiquetaParte, formatFecha, formatMoney, getArchivo, getPendientes, getProveedor, MAX_AGRUPAR_UI, pendientesCsv, prepararFactura, timbrarFactura,
   type Cfdi, type OpcionesMoneda, type Pendiente, type Pendientes, type Preparado, type Proveedor,
 } from '@/lib/cfdi'
 
 type Modal = { isOpen: boolean; type: StatusModalType; title: string; message: string }
+type ModoPanel = 'completa' | 'conceptos' | 'importe'
 const th = 'py-1.5 pr-3 font-medium text-[11px] text-slate-500 text-left'
 const num = 'tabular-nums text-right whitespace-nowrap'
 
@@ -42,6 +44,12 @@ function App() {
   }
   useEffect(() => { void load() }, [org, todas]) // eslint-disable-line react-hooks/exhaustive-deps
   const filas = useMemo(() => (lista?.facturas ?? []).filter(f => coincide(texto, f.invoice_number, f.cliente_nombre, f.motivo)), [lista, texto])
+  // Facturas marcadas para agrupar en un solo CFDI (con 2 o más, el panel derecho es el del agrupado).
+  const [marcadas, setMarcadas] = useState<string[]>([])
+  const agrupadas = useMemo(() => marcadas.map(id => lista?.facturas.find(f => f.invoice_id === id)).filter((f): f is Pendiente => !!f), [marcadas, lista])
+  const marcar = (id: string) => setMarcadas(m => m.includes(id) ? m.filter(x => x !== id) : m.length >= MAX_AGRUPAR_UI ? m : [...m, id])
+  const agrupando = agrupadas.length >= 2
+  const avisar = (title: string, message: string, type: StatusModalType = 'error') => setModal({ isOpen: true, type, title, message })
 
   // ── Detalle (vista previa sin timbrar) ──
   const [sel, setSel] = useState<string | null>(inicial)
@@ -49,16 +57,21 @@ function App() {
   // Moneda y tipo de cambio elegidos para esta factura (se mandan igual a la vista previa, al borrador y al timbrar).
   const [opts, setOpts] = useState<OpcionesMoneda>({})
   const [confirmarTc, setConfirmarTc] = useState(false)
+  // Completa, o dividida en varios CFDI por conceptos o por importe.
+  const [modoPanel, setModoPanel] = useState<ModoPanel>('completa')
   const cargarPrep = async (id: string, o: OpcionesMoneda = opts) => {
     if (!org) return
     setPrep(p => ({ data: p.data && p.data.invoice_id === id ? p.data : null, loading: true, error: '' }))
     try { setPrep({ data: await prepararFactura(org, id, o), loading: false, error: '' }) }
     catch (e) { setPrep({ data: null, loading: false, error: e instanceof Error ? e.message : 'No se pudo preparar el CFDI.' }) }
   }
-  useEffect(() => { if (sel) { setResultado(null); setOpts({}); setConfirmarTc(false); void cargarPrep(sel, {}) } }, [sel]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (sel) { setResultado(null); setOpts({}); setConfirmarTc(false); setModoPanel('completa'); void cargarPrep(sel, {}) } }, [sel]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Una factura ya timbrada en parte solo se puede seguir timbrando por partes.
+  const parcial = !!prep.data && (prep.data.timbrado ?? 0) > 0
+  useEffect(() => { if (parcial && modoPanel === 'completa') setModoPanel('importe') }, [parcial]) // eslint-disable-line react-hooks/exhaustive-deps
   const cambiarMoneda = (o: OpcionesMoneda) => { setOpts(o); setConfirmarTc(false); if (sel) void cargarPrep(sel, o) }
   const detalleRef = useRef<HTMLDivElement>(null)
-  const elegir = (f: Pendiente) => { setSel(f.invoice_id); setTimeout(() => detalleRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50) }
+  const elegir = (f: Pendiente) => { setMarcadas([]); setSel(f.invoice_id); setTimeout(() => detalleRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50) }
 
   const [borrador, setBorrador] = useState('')
   const verBorrador = async () => {
@@ -81,11 +94,11 @@ function App() {
     const monedaCfdi = d.moneda_cfdi ?? d.moneda
     const total = formatMoney(d.totales?.cfdi?.total, monedaCfdi)
     const tc = d.tipo_cambio_info?.valor && (monedaCfdi !== 'MXN' || d.conversion) ? `\nTipo de cambio ${d.tipo_cambio_info.valor} (${d.tipo_cambio_info.fuente})${d.conversion ? ', convertido a MXN' : ''}` : ''
-    if (!window.confirm(`¿Timbrar el CFDI de ${d.invoice_number} por ${total}?\n\nReceptor: ${d.receptor?.nombre} (${d.receptor?.rfc})\nMétodo ${d.metodo_pago} · forma ${d.forma_pago}${tc}\n\nModo prueba: no existe ante el SAT.`)) return
+    if (!window.confirm(`¿Timbrar el CFDI de ${d.invoice_number} por ${total}?\n\nReceptor: ${d.receptor?.nombre} (${d.receptor?.rfc})${d.receptor_fuente === 'solicitud' || (d.receptor_id && d.receptor_id !== 'principal') ? ' · razón social hija' : ''}\nMétodo ${d.metodo_pago} · forma ${d.forma_pago}${tc}\n\nModo prueba: no existe ante el SAT.`)) return
     busy.current = true; setTimbrando({ activo: true, c: null })
     try {
       const t = await timbrarFactura(org, sel, opts, confirmarTc)
-      const c = await esperarTrabajo(org, t.cfdi_id, { onTick: c => setTimbrando({ activo: true, c }) })
+      const c = await esperarTrabajo(org, t.cfdi_id as number, { onTick: c => setTimbrando({ activo: true, c }) })
       setResultado(c)
       if (c.estado === 'vigente') toast.success(`CFDI timbrado: ${c.uuid}`)
       else if (c.estado === 'timbrando') setModal({ isOpen: true, type: 'warning', title: 'Sigue timbrando', message: 'El servicio sigue trabajando. Revisa en unos minutos en "CFDI emitidos"; no lo vuelvas a timbrar.' })
@@ -137,18 +150,28 @@ function App() {
               <p className="text-sm text-emerald-700 flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4" />{texto ? 'Ninguna factura coincide.' : todas ? 'No hay facturas pendientes de CFDI.' : 'Ninguna factura de Prebill está pendiente de CFDI. Revisa "Todas las de Books".'}</p>
             ) : (
               <>
-                <p className="text-[11px] text-slate-500 mb-1">{filas.length} factura(s){lista?.momento === 'al_pagar' ? ' pagadas' : ''} sin CFDI</p>
+                <p className="text-[11px] text-slate-500 mb-1">{filas.length} factura(s){lista?.momento === 'al_pagar' ? ' pagadas' : ''} sin CFDI{filas.some(f => f.estado === 'parcial') ? ` · ${filas.filter(f => f.estado === 'parcial').length} timbrada(s) en parte` : ''} · marca la casilla de 2 o más facturas del mismo cliente para timbrarlas en un solo CFDI</p>
+                {marcadas.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-2 mb-2 text-xs rounded-lg border border-theme-light bg-theme-light/40 p-2 print:hidden">
+                    <Layers className="w-3.5 h-3.5 text-theme-text" />{marcadas.length} marcada(s){marcadas.length < 2 ? ': marca otra para agrupar' : ''}
+                    <button type="button" className="ml-auto underline text-slate-600" onClick={() => setMarcadas([])}>Quitar marcas</button>
+                  </div>
+                )}
                 <div className="overflow-x-auto max-h-[640px] overflow-y-auto">
                   <table className="w-full min-w-[560px] text-xs">
-                    <thead className="sticky top-0 bg-white"><tr className="border-b border-slate-200"><th className={th}>Factura</th><th className={th}>Cliente</th><th className={cn(th, 'text-right')}>Total</th><th className={th}>Por qué está aquí</th></tr></thead>
+                    <thead className="sticky top-0 bg-white"><tr className="border-b border-slate-200"><th className={cn(th, 'w-6 print:hidden')}><span className="sr-only">Agrupar</span></th><th className={th}>Factura</th><th className={th}>Cliente</th><th className={cn(th, 'text-right')}>Total</th><th className={th}>Por qué está aquí</th></tr></thead>
                     <tbody className="divide-y divide-slate-100">
                       {filas.map(f => (
-                        <tr key={f.invoice_id} onClick={() => elegir(f)} className={cn('cursor-pointer align-top hover:bg-theme-light/50', sel === f.invoice_id && 'bg-theme-light')}>
+                        <tr key={f.invoice_id} onClick={() => elegir(f)} className={cn('cursor-pointer align-top hover:bg-theme-light/50', (agrupando ? marcadas.includes(f.invoice_id) : sel === f.invoice_id) && 'bg-theme-light')}>
+                          <td className="py-2 pr-1 print:hidden" onClick={e => e.stopPropagation()}><input type="checkbox" aria-label={`Agrupar ${f.invoice_number}`} checked={marcadas.includes(f.invoice_id)} onChange={() => marcar(f.invoice_id)}
+                            disabled={!marcadas.includes(f.invoice_id) && (marcadas.length >= MAX_AGRUPAR_UI || f.estado === 'timbrando')} /></td>
                           <td className="py-2 pr-3 whitespace-nowrap"><button type="button" className="font-semibold text-slate-800 hover:underline" onClick={e => { e.stopPropagation(); elegir(f) }}>{f.invoice_number}</button>
                             <span className="block text-[10px] text-slate-500">{formatFecha(f.fecha)}{f.prebill_id ? ` · Prebill #${f.prebill_id}` : ''}</span></td>
                           <td className="py-2 pr-3">{f.cliente_nombre}</td>
-                          <td className={cn(num, 'py-2 pr-3')}>{formatMoney(f.total, f.moneda)}</td>
-                          <td className="py-2 pr-3 text-slate-600">{f.motivo}{f.ultimo_cfdi?.estado && <span className="block text-[10px] text-slate-500">Último CFDI: {f.ultimo_cfdi.estado}</span>}</td>
+                          <td className={cn(num, 'py-2 pr-3')}>{formatMoney(f.total, f.moneda)}{f.estado === 'parcial' && <span className="block text-[10px] text-amber-700">por timbrar {formatMoney(f.saldo_por_timbrar)}</span>}</td>
+                          <td className="py-2 pr-3 text-slate-600">{f.estado === 'parcial' && <span className="mr-1 text-[10px] font-semibold rounded px-1.5 py-0.5 border border-amber-200 bg-amber-50 text-amber-800">Timbrada en parte</span>}{f.motivo}
+                            {f.ultimo_cfdi?.estado && <span className="block text-[10px] text-slate-500">Último CFDI: {f.ultimo_cfdi.estado}</span>}
+                            {!!f.cfdi?.length && <span className="block text-[10px] text-slate-500">{f.cfdi.map(c => `${etiquetaParte(c) || 'CFDI'} ${formatMoney(c.porcion)} (${c.estado})`).join(' · ')}</span>}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -160,7 +183,8 @@ function App() {
 
           {/* ── Vista previa ── */}
           <section ref={detalleRef} className="border border-slate-200 rounded-xl bg-white p-3 sm:p-4 min-w-0 print:hidden">
-            {!sel ? <p className="text-sm text-slate-500 flex items-center gap-1.5"><Info className="w-4 h-4" />Elige una factura para ver cómo quedaría su CFDI.</p>
+            {agrupando && org ? <PanelAgrupado org={org} facturas={agrupadas} puedeTimbrar={puedeTimbrar} onTimbrado={() => { setMarcadas([]); void load() }} onQuitar={id => setMarcadas(m => m.filter(x => x !== id))} avisar={avisar} />
+              : !sel ? <p className="text-sm text-slate-500 flex items-center gap-1.5"><Info className="w-4 h-4" />Elige una factura para ver cómo quedaría su CFDI, o marca varias del mismo cliente para timbrarlas en un solo CFDI.</p>
               : prep.loading ? <p role="status" className="text-sm text-slate-600 flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin text-theme-text" />Armando el CFDI con los datos de Books…</p>
               : prep.error ? <p role="alert" className="text-sm text-red-700">{prep.error}</p>
               : d && (
@@ -171,12 +195,25 @@ function App() {
                       <p className="text-xs text-slate-500">{d.cliente_nombre} · Books: {d.status_books} · {formatFecha(d.fecha_books)}{d.prebill_id ? ` · Prebill #${d.prebill_id}` : ''}</p>
                     </div>
                     <div className="text-right">
-                      <p className="text-[11px] text-slate-500">Total del CFDI</p>
-                      <p className="text-xl font-bold tabular-nums">{formatMoney(d.totales?.cfdi?.total, d.moneda_cfdi ?? d.moneda)}</p>
+                      <p className="text-[11px] text-slate-500">{modoPanel === 'completa' ? 'Total del CFDI' : 'Total de la factura'}</p>
+                      <p className="text-xl font-bold tabular-nums">{modoPanel === 'completa' ? formatMoney(d.totales?.cfdi?.total, d.moneda_cfdi ?? d.moneda) : formatMoney(d.total_factura ?? d.totales?.books?.total, d.moneda_factura ?? d.moneda)}</p>
                       {d.conversion && <p className="text-[10px] text-slate-500">Factura en Books: {formatMoney(d.totales?.books?.total, d.moneda_factura)}</p>}
                       {!!d.totales?.cfdi?.diferencia_vs_books && <p className="text-[10px] text-amber-700">Diferencia contra Books: {formatMoney(d.totales.cfdi.diferencia_vs_books, d.moneda)}</p>}
+                      {parcial && <p className="text-[10px] text-amber-700">Timbrado {formatMoney(d.timbrado, d.moneda_factura ?? d.moneda)} de {formatMoney(d.total_factura, d.moneda_factura ?? d.moneda)}; por timbrar {formatMoney(d.saldo_por_timbrar)}</p>}
                     </div>
                   </div>
+
+                  <div role="tablist" aria-label="Cómo timbrar" className="flex flex-wrap gap-1 bg-slate-50 p-1 rounded-lg border border-slate-200 w-max max-w-full">
+                    {([['completa', 'Un CFDI'], ['conceptos', 'Dividir por conceptos'], ['importe', 'Dividir por importe']] as [ModoPanel, string][]).map(([m, l]) => (
+                      <button key={m} type="button" role="tab" aria-selected={modoPanel === m} disabled={m === 'completa' && parcial}
+                        className={cn('px-3 h-8 text-xs font-semibold rounded-md border whitespace-nowrap disabled:opacity-40', modoPanel === m ? 'bg-white text-theme-text shadow-sm border-slate-200' : 'text-slate-500 border-transparent hover:bg-theme-light')}
+                        onClick={() => setModoPanel(m)}>{l}</button>
+                    ))}
+                  </div>
+                  {org && <SelectorReceptor org={org} clienteId={d.cliente?.id} value={opts.receptor_id} onCambio={v => cambiarMoneda({ ...opts, receptor_id: v })} disabled={prep.loading || timbrando.activo} />}
+                  {modoPanel !== 'completa' && org && sel ? (
+                    <PanelDivision key={sel + modoPanel} org={org} invoiceId={sel} d={d} tipo={modoPanel} opts={opts} setOpts={o => setOpts(o)} puedeTimbrar={puedeTimbrar} onTimbrado={() => { void load(); void cargarPrep(sel, opts) }} avisar={avisar} />
+                  ) : (<>
 
                   {resultado?.estado === 'vigente' && (
                     <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 space-y-2">
@@ -186,18 +223,10 @@ function App() {
                     </div>
                   )}
 
-                  {!!d.bloqueantes.length && (
-                    <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-2 text-xs text-red-700 space-y-1">
-                      <p className="font-semibold flex items-center gap-1.5"><AlertTriangle className="w-3.5 h-3.5" />No se puede timbrar todavía:</p>
-                      <ul className="list-disc pl-5 space-y-0.5">{d.bloqueantes.map(b => <li key={b}>{b}</li>)}</ul>
-                      <p className="text-[11px] text-red-600">Corrige los datos en Books (o en Configuración del despacho → Conceptos de factura) y pulsa Actualizar.</p>
-                    </div>
-                  )}
-                  {(() => { const avisos = d.avisos.filter(a => !(d.requiere_confirmar_tipo_cambio && /REVISA EL TIPO DE CAMBIO/i.test(a))); return !!avisos.length && <ul className="rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900 list-disc pl-6 space-y-0.5">{avisos.map(a => <li key={a}>{a}</li>)}</ul> })()}
-                  {(d.moneda_factura && d.moneda_factura !== 'MXN') && (
-                    <MonedaTc monedaFactura={d.moneda_factura} info={d.tipo_cambio_info} opciones={{ moneda: opts.moneda ?? d.opciones?.moneda, tc_fuente: opts.tc_fuente ?? d.opciones?.tc_fuente, tipo_cambio: opts.tipo_cambio }}
-                      conMoneda onCambio={cambiarMoneda} disabled={prep.loading || timbrando.activo} />
-                  )}
+                  <Mensajes bloqueantes={d.bloqueantes} avisos={d.avisos.filter(a => !(d.requiere_confirmar_tipo_cambio && /REVISA EL TIPO DE CAMBIO/i.test(a)))}
+                    ayuda="Corrige los datos en Books (o en Configuración del despacho → Conceptos de factura, o la razón social) y pulsa Actualizar." />
+                  <MonedaTc monedaFactura={d.moneda_factura ?? d.moneda} info={d.tipo_cambio_info} opciones={{ ...opts, moneda: opts.moneda ?? d.opciones?.moneda, tc_fuente: opts.tc_fuente ?? d.opciones?.tc_fuente, tipo_cambio: opts.tipo_cambio }}
+                    conMoneda onCambio={cambiarMoneda} disabled={prep.loading || timbrando.activo} />
                   {d.requiere_confirmar_tipo_cambio && (
                     <label className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-2 text-xs text-red-800">
                       <input type="checkbox" className="mt-0.5" checked={confirmarTc} onChange={e => setConfirmarTc(e.target.checked)} />
@@ -205,7 +234,7 @@ function App() {
                     </label>
                   )}
                   {prep.loading && <p role="status" className="text-xs text-slate-500 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />Recalculando…</p>}
-                  {!!d.cfdi_existentes?.length && <p className="text-xs text-slate-600">CFDI anteriores de esta factura: {d.cfdi_existentes.map(c => <a key={c.id} href={urlEmitido(c)} className="underline mr-2">{c.serie}-{c.folio} ({c.estado})</a>)}</p>}
+                  {!!d.cfdi_existentes?.length && <p className="text-xs text-slate-600">CFDI anteriores de esta factura: {d.cfdi_existentes.map(c => <a key={c.id} href={urlEmitido(c)} className="underline mr-2">{c.serie}-{c.folio}{etiquetaParte(c) ? ` · ${etiquetaParte(c)}` : ''} ({c.estado})</a>)}</p>}
 
                   {d.receptor && (
                     <div>
@@ -256,6 +285,7 @@ function App() {
                     </Button>
                   </div>
                   {timbrando.activo && <p role="status" className="text-xs text-slate-600 text-right">Timbrando… puede tardar hasta 2 minutos; no cierres esta pantalla.{timbrando.c?.intentos ? ` (intento ${timbrando.c.intentos})` : ''}</p>}
+                  </>)}
                 </div>
               )}
           </section>
