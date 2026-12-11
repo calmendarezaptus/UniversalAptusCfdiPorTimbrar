@@ -116,6 +116,8 @@ export interface Cancelacion {
 export interface Cancelable {
   cfdi_id: number; puede: boolean; bloqueantes: string[]; avisos: string[]
   complementos_vigentes: { cfdi_id: number; uuid: string; serie: string; folio: string; estado: Estado; payment_id: string }[]
+  // fase 3: qué saldo vuelve a cada factura si se cancela
+  facturas_liberadas?: { invoice_id: string; invoice_number: string; moneda: string; vuelve_al_saldo: number; otros_cfdi_vivos: number; timbrado_despues: number }[]
 }
 
 export interface Preparado {
