@@ -290,7 +290,7 @@ function App() {
               )}
           </section>
         </div>
-        <p className="mt-4 text-[11px] text-slate-500 relative z-10">La vista previa no timbra ni consume nada. Timbrar crea el CFDI con la API de facturación; desde aquí no se escribe en Books.</p>
+        <p className="mt-4 text-[11px] text-slate-500 relative z-10">La vista previa no timbra ni consume nada. Timbrar crea el CFDI con la API de facturación; su XML y PDF se guardan como adjuntos de la factura en Books.</p>
       </Card>
       <StatusModal isOpen={modal.isOpen} onClose={!org ? undefined : () => setModal(m => ({ ...m, isOpen: false }))} type={modal.type} title={modal.title} message={modal.message} />
     </div>
