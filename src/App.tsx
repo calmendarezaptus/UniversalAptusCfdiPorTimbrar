@@ -3,7 +3,8 @@ import 'animate.css'
 import { Toaster, toast } from 'sonner'
 import { CheckCircle2, ExternalLink, FileCheck2, Info, Layers, Loader2, RefreshCw, Search, Stamp, X } from 'lucide-react'
 import { Card } from '@/components/ui/card'
-import { BotonCsv, BotonPdf, EncabezadoImpresion } from '@/components/Exportar'
+import { BotonPdf, EncabezadoImpresion } from '@/components/Exportar'
+import { BotonExcel, encabezadoLibro, hoy } from '@/components/ExportarExcel'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { StatusModal, type StatusModalType } from '@/components/StatusModal'
@@ -12,7 +13,7 @@ import { PanelAgrupado, PanelDivision } from '@/components/Fase3'
 import { cn } from '@/lib/utils'
 import { gradientBtnCls, inputCls, useTheme } from '@/lib/ui'
 import {
-  abrirEnVentana, borradorPath, coincide, esperarTrabajo, etiquetaParte, formatFecha, formatMoney, getArchivo, getPendientes, getProveedor, MAX_AGRUPAR_UI, pendientesCsv, prepararFactura, timbrarFactura,
+  abrirEnVentana, borradorPath, coincide, esperarTrabajo, etiquetaParte, formatFecha, formatMoney, getArchivo, getPendientes, getProveedor, MAX_AGRUPAR_UI, COLS_PENDIENTES, prepararFactura, timbrarFactura,
   type Cfdi, type OpcionesMoneda, type Pendiente, type Pendientes, type Preparado, type Proveedor,
 } from '@/lib/cfdi'
 
@@ -141,7 +142,7 @@ function App() {
                 {texto && <button type="button" aria-label="Borrar búsqueda" className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400" onClick={() => setTexto('')}><X className="w-4 h-4" /></button>}
               </div>
               <div className="flex gap-2">
-                <BotonCsv nombre={`CFDI por timbrar ${new Date().toISOString().slice(0, 10)}`} csv={() => pendientesCsv(filas)} disabled={!filas.length} className="h-9" />
+                <BotonExcel nombre={`CFDI por timbrar ${hoy()}`} disabled={!filas.length} className="h-9" hojas={() => [{ nombre: 'Por timbrar', encabezado: encabezadoLibro('Facturas por timbrar'), columnas: COLS_PENDIENTES, filas }]} />
                 <BotonPdf titulo={`CFDI por timbrar ${new Date().toISOString().slice(0, 10)}`} disabled={!filas.length} className="h-9" />
               </div>
             </div>
