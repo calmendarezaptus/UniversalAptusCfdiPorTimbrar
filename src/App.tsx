@@ -22,19 +22,18 @@ type ModoPanel = 'completa' | 'conceptos' | 'importe'
 const th = 'py-1.5 pr-3 font-medium text-[11px] text-slate-500 text-left'
 const num = 'tabular-nums text-right whitespace-nowrap'
 
-const siUnico = (v: unknown) => v === true || v === 1 || v === '1'
 // Un solo concepto de honorarios o detallado. Solo aparece si el servidor manda la sugerencia (la regla la
 // decide el servidor; al cambiar la moneda se descarta la elección y vale la nueva sugerencia).
-function ConceptoUnico({ unico, sugerido, onCambio, disabled }: { unico: boolean; sugerido: boolean; onCambio: (v: boolean) => void; disabled?: boolean }) {
+function ConceptoUnico({ unico, nombre, sugerido, onCambio, disabled }: { unico: boolean; nombre: string; sugerido: boolean; onCambio: (v: boolean) => void; disabled?: boolean }) {
   const seg = (on: boolean) => cn('px-3 h-8 text-xs font-semibold rounded-md border whitespace-nowrap disabled:opacity-50', on ? 'bg-white text-theme-text shadow-sm border-slate-200' : 'text-slate-500 border-transparent hover:bg-theme-light')
   return (
     <div data-concepto-unico={unico ? 'unico' : 'detallado'} className="rounded-lg border border-slate-200 bg-slate-50/60 p-3 space-y-1.5">
       <span className="block text-theme-text font-semibold text-xs">Conceptos del CFDI</span>
       <div role="radiogroup" aria-label="Conceptos del CFDI" className="inline-flex flex-wrap gap-1 bg-white p-1 rounded-lg border border-slate-200">
-        <button type="button" role="radio" aria-checked={unico} disabled={disabled} className={seg(unico)} onClick={() => !unico && onCambio(true)}>Un solo concepto de honorarios</button>
+        <button type="button" role="radio" aria-checked={unico} disabled={disabled} className={seg(unico)} onClick={() => !unico && onCambio(true)}>Un solo concepto de {nombre.toLowerCase()}</button>
         <button type="button" role="radio" aria-checked={!unico} disabled={disabled} className={seg(!unico)} onClick={() => unico && onCambio(false)}>Detallado</button>
       </div>
-      <p className="text-[11px] text-slate-500">{unico ? 'Honorarios y gastos se timbran juntos como un solo concepto de honorarios.' : 'Cada concepto (honorarios, gastos…) va por separado, como en la factura de Books.'}{sugerido ? ' Sugerido para este CFDI: un solo concepto.' : ''}</p>
+      <p className="text-[11px] text-slate-500">{unico ? `Todos los conceptos (honorarios, gastos…) se timbran juntos como ${nombre}; el monto no cambia.` : 'Cada concepto (honorarios, gastos…) va por separado, como en la factura de Books.'}{sugerido ? ' Es lo sugerido para este CFDI.' : ''}</p>
     </div>
   )
 }
@@ -128,7 +127,8 @@ function App() {
     if (!window.confirm(`¿Timbrar el CFDI de ${d.invoice_number} por ${total}?\n\nReceptor: ${d.receptor?.nombre} (${d.receptor?.rfc})${d.receptor_fuente === 'solicitud' || (d.receptor_id && d.receptor_id !== 'principal') ? ' · razón social hija' : ''}\nMétodo ${d.metodo_pago} · forma ${d.forma_pago}${tc}\n\nModo prueba: no existe ante el SAT.`)) return
     busy.current = true; setTimbrando({ activo: true, c: null })
     try {
-      const t = await timbrarFactura(org, sel, opts, confirmarTc)
+      const cu = opts.concepto_unico ?? d.opciones?.concepto_unico ?? undefined
+      const t = await timbrarFactura(org, sel, { ...opts, concepto_unico: cu }, confirmarTc)
       const c = await esperarTrabajo(org, t.cfdi_id as number, { onTick: c => setTimbrando({ activo: true, c }) })
       setResultado(c)
       if (c.estado === 'vigente') toast.success(`CFDI timbrado: ${c.uuid}`)
@@ -256,9 +256,10 @@ function App() {
 
                   <Mensajes bloqueantes={d.bloqueantes} avisos={d.avisos.filter(a => !(d.requiere_confirmar_tipo_cambio && /REVISA EL TIPO DE CAMBIO/i.test(a)))}
                     ayuda="Corrige los datos en Books (o en Configuración del despacho → Conceptos de factura, o la razón social) y pulsa Actualizar." />
-                  {d.concepto_unico_sugerido !== undefined && d.concepto_unico_sugerido !== null && (
-                    <ConceptoUnico unico={opts.concepto_unico ?? siUnico(d.concepto_unico_sugerido)} sugerido={siUnico(d.concepto_unico_sugerido)}
-                      onCambio={v => cambiarMoneda({ ...opts, concepto_unico: v })} disabled={prep.loading || timbrando.activo} />
+                  {d.concepto_unico_sugerido?.clave && (
+                    <ConceptoUnico unico={opts.concepto_unico !== undefined ? opts.concepto_unico !== '' : d.concepto_unico_origen === 'omision' || d.concepto_unico_origen === 'elegido'}
+                      nombre={d.concepto_unico_sugerido.nombre || d.concepto_unico_sugerido.clave} sugerido={d.concepto_unico_origen === 'omision'}
+                      onCambio={v => cambiarMoneda({ ...opts, concepto_unico: v ? d.concepto_unico_sugerido!.clave : '' })} disabled={prep.loading || timbrando.activo} />
                   )}
                   <MonedaTc monedaFactura={d.moneda_factura ?? d.moneda} info={d.tipo_cambio_info} opciones={{ ...opts, moneda: opts.moneda ?? d.opciones?.moneda, tc_fuente: opts.tc_fuente ?? d.opciones?.tc_fuente, tipo_cambio: opts.tipo_cambio }}
                     conMoneda onCambio={o => cambiarMoneda((o.moneda ?? 'factura') !== (opts.moneda ?? d.opciones?.moneda ?? 'factura') ? { ...o, concepto_unico: undefined } : o)} disabled={prep.loading || timbrando.activo} />
