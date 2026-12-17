@@ -13,7 +13,7 @@ import { PanelAgrupado, PanelDivision } from '@/components/Fase3'
 import { cn } from '@/lib/utils'
 import { gradientBtnCls, inputCls, useTheme } from '@/lib/ui'
 import {
-  abrirEnVentana, borradorPath, coincide, esperarTrabajo, etiquetaParte, formatFecha, formatMoney, getArchivo, getPendientes, getProveedor, MAX_AGRUPAR_UI, COLS_PENDIENTES, prepararFactura, timbrarFactura,
+  abrirEnVentana, borradorPath, coincide, esProveedorAptus, esperarTrabajo, etiquetaParte, formatFecha, formatMoney, getArchivo, getPendientes, getProveedor, MAX_AGRUPAR_UI, COLS_PENDIENTES, prepararFactura, timbrarFactura,
   type Cfdi, type OpcionesMoneda, type Pendiente, type Pendientes, type Preparado, type Proveedor,
 } from '@/lib/cfdi'
 
@@ -21,6 +21,16 @@ type Modal = { isOpen: boolean; type: StatusModalType; title: string; message: s
 type ModoPanel = 'completa' | 'conceptos' | 'importe'
 const th = 'py-1.5 pr-3 font-medium text-[11px] text-slate-500 text-left'
 const num = 'tabular-nums text-right whitespace-nowrap'
+
+// Por qué no se puede timbrar desde esta pantalla (texto para el usuario).
+function motivoNoTimbra(p: Proveedor | null, error: string): string {
+  if (!p) return error ? 'No se pudo consultar el proveedor de CFDI.' : 'Consultando el proveedor de CFDI…'
+  if (!esProveedorAptus(p)) return 'Esta organización no timbra con Aptus.'
+  if (!p.activo) return 'El proveedor de CFDI no está activo.'
+  if (p.api?.configurada === false) return 'Falta configurar la API de facturación.'
+  if (p.proveedor === 'hibrido') return 'Con el proveedor híbrido el timbrado desde esta pantalla aún no está habilitado; la vista previa sí.'
+  return 'No se puede timbrar desde esta pantalla.'
+}
 
 function App() {
   const [theme, setTheme] = useTheme()
@@ -30,7 +40,10 @@ function App() {
 
   const [prov, setProv] = useState<{ p: Proveedor | null; error: string }>({ p: null, error: '' })
   useEffect(() => { if (org) getProveedor(org).then(p => setProv({ p, error: '' })).catch(e => setProv({ p: null, error: e instanceof Error ? e.message : 'No se pudo consultar el proveedor de CFDI.' })) }, [org])
-  const puedeTimbrar = prov.p?.proveedor === 'aptus' && prov.p.activo && prov.p.api?.configurada !== false
+  // La vista previa (borrador sin timbrar) funciona con aptus e híbrido; timbrar, por ahora, solo con aptus.
+  const puedeVistaPrevia = esProveedorAptus(prov.p) && !!prov.p?.activo && prov.p?.api?.configurada !== false
+  const puedeTimbrar = puedeVistaPrevia && prov.p?.proveedor === 'aptus'
+  const motivoSinTimbrar = puedeTimbrar ? '' : motivoNoTimbra(prov.p, prov.error)
 
   // ── Lista ──
   const [todas, setTodas] = useState(false)
@@ -184,7 +197,7 @@ function App() {
 
           {/* ── Vista previa ── */}
           <section ref={detalleRef} className="border border-slate-200 rounded-xl bg-white p-3 sm:p-4 min-w-0 print:hidden">
-            {agrupando && org ? <PanelAgrupado org={org} facturas={agrupadas} puedeTimbrar={puedeTimbrar} onTimbrado={() => { setMarcadas([]); void load() }} onQuitar={id => setMarcadas(m => m.filter(x => x !== id))} avisar={avisar} />
+            {agrupando && org ? <PanelAgrupado org={org} facturas={agrupadas} puedeTimbrar={puedeTimbrar} motivoSinTimbrar={motivoSinTimbrar} onTimbrado={() => { setMarcadas([]); void load() }} onQuitar={id => setMarcadas(m => m.filter(x => x !== id))} avisar={avisar} />
               : !sel ? <p className="text-sm text-slate-500 flex items-center gap-1.5"><Info className="w-4 h-4" />Elige una factura para ver cómo quedaría su CFDI, o marca varias del mismo cliente para timbrarlas en un solo CFDI.</p>
               : prep.loading ? <p role="status" className="text-sm text-slate-600 flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin text-theme-text" />Armando el CFDI con los datos de Books…</p>
               : prep.error ? <p role="alert" className="text-sm text-red-700">{prep.error}</p>
@@ -213,7 +226,7 @@ function App() {
                   </div>
                   {org && <SelectorReceptor org={org} clienteId={d.cliente?.id} value={opts.receptor_id} onCambio={v => cambiarMoneda({ ...opts, receptor_id: v })} disabled={prep.loading || timbrando.activo} />}
                   {modoPanel !== 'completa' && org && sel ? (
-                    <PanelDivision key={sel + modoPanel} org={org} invoiceId={sel} d={d} tipo={modoPanel} opts={opts} setOpts={o => setOpts(o)} puedeTimbrar={puedeTimbrar} onTimbrado={() => { void load(); void cargarPrep(sel, opts) }} avisar={avisar} />
+                    <PanelDivision key={sel + modoPanel} org={org} invoiceId={sel} d={d} tipo={modoPanel} opts={opts} setOpts={o => setOpts(o)} puedeTimbrar={puedeTimbrar} motivoSinTimbrar={motivoSinTimbrar} onTimbrado={() => { void load(); void cargarPrep(sel, opts) }} avisar={avisar} />
                   ) : (<>
 
                   {resultado?.estado === 'vigente' && (
@@ -277,14 +290,16 @@ function App() {
 
                   <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-3">
                     {borrador && borrador !== 'cargando' && <p role="alert" className="text-xs text-red-700 mr-auto">{borrador}</p>}
-                    <Button variant="outline" className="h-10 gap-1.5 border-slate-200" disabled={!d.puede_timbrar || borrador === 'cargando' || !puedeTimbrar} onClick={() => void verBorrador()}
-                      title={!d.puede_timbrar ? 'Primero resuelve lo que impide timbrar' : 'PDF de cómo quedaría, sin timbrar'}>
+                    <Button variant="outline" className="h-10 gap-1.5 border-slate-200" disabled={!d.puede_timbrar || borrador === 'cargando' || !puedeVistaPrevia} onClick={() => void verBorrador()}
+                      title={!d.puede_timbrar ? 'Primero resuelve lo que impide timbrar' : !puedeVistaPrevia ? motivoSinTimbrar : 'PDF de cómo quedaría, sin timbrar'}>
                       {borrador === 'cargando' ? <Loader2 className="w-4 h-4 animate-spin" /> : <ExternalLink className="w-4 h-4" />}Vista previa PDF
                     </Button>
-                    <Button className={cn('h-10 gap-1.5 border-0', gradientBtnCls)} disabled={!d.puede_timbrar || !puedeTimbrar || timbrando.activo || prep.loading || resultado?.estado === 'vigente' || (!!d.requiere_confirmar_tipo_cambio && !confirmarTc)} onClick={() => void timbrar()}>
+                    <Button className={cn('h-10 gap-1.5 border-0', gradientBtnCls)} disabled={!d.puede_timbrar || !puedeTimbrar || timbrando.activo || prep.loading || resultado?.estado === 'vigente' || (!!d.requiere_confirmar_tipo_cambio && !confirmarTc)} onClick={() => void timbrar()}
+                      title={!puedeTimbrar ? motivoSinTimbrar : !d.puede_timbrar ? 'Primero resuelve lo que impide timbrar' : undefined}>
                       {timbrando.activo ? <Loader2 className="w-4 h-4 animate-spin" /> : <Stamp className="w-4 h-4" />}Timbrar CFDI
                     </Button>
                   </div>
+                  {!puedeTimbrar && <p data-motivo-sin-timbrar className="text-xs text-slate-500 text-right">{motivoSinTimbrar}</p>}
                   {timbrando.activo && <p role="status" className="text-xs text-slate-600 text-right">Timbrando… puede tardar hasta 2 minutos; no cierres esta pantalla.{timbrando.c?.intentos ? ` (intento ${timbrando.c.intentos})` : ''}</p>}
                   </>)}
                 </div>

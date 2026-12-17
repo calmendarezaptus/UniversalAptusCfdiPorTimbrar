@@ -64,9 +64,9 @@ const repartirIgual = (saldo: number, n: number) => {
 // ── Dividir una factura en varios CFDI ──
 // Por conceptos: cada línea va entera en una parte (p. ej. honorarios en una y gastos en otra).
 // Por importe: el usuario decide cuánto lleva cada parte (con IVA); lo que no se timbre queda como saldo.
-export function PanelDivision({ org, invoiceId, d, tipo, opts, setOpts, puedeTimbrar, onTimbrado, avisar }: {
+export function PanelDivision({ org, invoiceId, d, tipo, opts, setOpts, puedeTimbrar, motivoSinTimbrar = '', onTimbrado, avisar }: {
   org: string; invoiceId: string; d: Preparado; tipo: 'conceptos' | 'importe'; opts: OpcionesMoneda; setOpts: (o: OpcionesMoneda) => void
-  puedeTimbrar: boolean; onTimbrado: () => void; avisar: Aviso
+  puedeTimbrar: boolean; motivoSinTimbrar?: string; onTimbrado: () => void; avisar: Aviso
 }) {
   const lineas = useMemo(() => (d.lineas ?? []).filter(l => l.timbrable && l.saldo > 0), [d.lineas])
   const fuera = useMemo(() => (d.lineas ?? []).filter(l => !l.timbrable || l.saldo <= 0), [d.lineas])
@@ -229,12 +229,14 @@ export function PanelDivision({ org, invoiceId, d, tipo, opts, setOpts, puedeTim
           </div>
           <p className="text-xs text-slate-600 text-right">Total de las partes <b className="tabular-nums">{formatMoney(p.total_partes, p.moneda_factura)}</b> · queda por timbrar <b className="tabular-nums">{formatMoney(p.saldo_despues, p.moneda_factura)}</b></p>
           <div className="flex justify-end">
-            <Button className={cn('h-10 gap-1.5 border-0', gradientBtnCls)} disabled={!p.puede_timbrar || !puedeTimbrar || timbrando || (!!p.requiere_confirmar_tipo_cambio && !confirmarTc)} onClick={() => void timbrar()}>
+            <Button className={cn('h-10 gap-1.5 border-0', gradientBtnCls)} disabled={!p.puede_timbrar || !puedeTimbrar || timbrando || (!!p.requiere_confirmar_tipo_cambio && !confirmarTc)} onClick={() => void timbrar()}
+              title={!puedeTimbrar ? motivoSinTimbrar : undefined}>
               {timbrando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Stamp className="w-4 h-4" />}Timbrar {p.partes.length} CFDI
             </Button>
           </div>
         </div>
       )}
+      {p && !puedeTimbrar && motivoSinTimbrar && <p data-motivo-sin-timbrar className="text-xs text-slate-500 text-right">{motivoSinTimbrar}</p>}
       {timbrando && <p role="status" className="text-xs text-slate-600 text-right">Timbrando… puede tardar hasta 2 minutos; no cierres esta pantalla.</p>}
       <ResultadoCfdis org={org} cfdis={resultado} />
     </div>
@@ -242,8 +244,8 @@ export function PanelDivision({ org, invoiceId, d, tipo, opts, setOpts, puedeTim
 }
 
 // ── Agrupar varias facturas del mismo cliente en un CFDI ──
-export function PanelAgrupado({ org, facturas, puedeTimbrar, onTimbrado, onQuitar, avisar }: {
-  org: string; facturas: Pendiente[]; puedeTimbrar: boolean; onTimbrado: () => void; onQuitar: (id: string) => void; avisar: Aviso
+export function PanelAgrupado({ org, facturas, puedeTimbrar, motivoSinTimbrar = '', onTimbrado, onQuitar, avisar }: {
+  org: string; facturas: Pendiente[]; puedeTimbrar: boolean; motivoSinTimbrar?: string; onTimbrado: () => void; onQuitar: (id: string) => void; avisar: Aviso
 }) {
   const ids = facturas.map(f => f.invoice_id)
   const clientes = new Set(facturas.map(f => f.cliente_id))
@@ -341,12 +343,14 @@ export function PanelAgrupado({ org, facturas, puedeTimbrar, onTimbrado, onQuita
           {p.facturas.some(f => f.bloqueantes.length) && <p className="text-[11px] text-slate-500">Las facturas con problemas están marcadas en los mensajes de arriba.</p>}
           {!!p.referencias?.length && <p className="text-[10px] text-slate-500">PDF: {p.referencias.join(' · ')}</p>}
           <div className="flex justify-end">
-            <Button className={cn('h-10 gap-1.5 border-0', gradientBtnCls)} disabled={!p.puede_timbrar || !puedeTimbrar || timbrando || (!!p.requiere_confirmar_tipo_cambio && !confirmarTc)} onClick={() => void timbrar()}>
+            <Button className={cn('h-10 gap-1.5 border-0', gradientBtnCls)} disabled={!p.puede_timbrar || !puedeTimbrar || timbrando || (!!p.requiere_confirmar_tipo_cambio && !confirmarTc)} onClick={() => void timbrar()}
+              title={!puedeTimbrar ? motivoSinTimbrar : undefined}>
               {timbrando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Stamp className="w-4 h-4" />}Timbrar CFDI agrupado
             </Button>
           </div>
         </div>
       )}
+      {p && !puedeTimbrar && motivoSinTimbrar && <p data-motivo-sin-timbrar className="text-xs text-slate-500 text-right">{motivoSinTimbrar}</p>}
       {timbrando && <p role="status" className="text-xs text-slate-600 text-right">Timbrando… puede tardar hasta 2 minutos; no cierres esta pantalla.</p>}
       <ResultadoCfdis org={org} cfdis={resultado} />
     </div>
