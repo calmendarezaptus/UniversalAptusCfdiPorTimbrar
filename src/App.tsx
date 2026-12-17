@@ -22,6 +22,22 @@ type ModoPanel = 'completa' | 'conceptos' | 'importe'
 const th = 'py-1.5 pr-3 font-medium text-[11px] text-slate-500 text-left'
 const num = 'tabular-nums text-right whitespace-nowrap'
 
+const siUnico = (v: unknown) => v === true || v === 1 || v === '1'
+// Un solo concepto de honorarios o detallado. Solo aparece si el servidor manda la sugerencia.
+function ConceptoUnico({ unico, sugerido, onCambio, disabled }: { unico: boolean; sugerido: boolean; onCambio: (v: boolean) => void; disabled?: boolean }) {
+  const seg = (on: boolean) => cn('px-3 h-8 text-xs font-semibold rounded-md border whitespace-nowrap disabled:opacity-50', on ? 'bg-white text-theme-text shadow-sm border-slate-200' : 'text-slate-500 border-transparent hover:bg-theme-light')
+  return (
+    <div data-concepto-unico={unico ? 'unico' : 'detallado'} className="rounded-lg border border-slate-200 bg-slate-50/60 p-3 space-y-1.5">
+      <span className="block text-theme-text font-semibold text-xs">Conceptos del CFDI</span>
+      <div role="radiogroup" aria-label="Conceptos del CFDI" className="inline-flex flex-wrap gap-1 bg-white p-1 rounded-lg border border-slate-200">
+        <button type="button" role="radio" aria-checked={unico} disabled={disabled} className={seg(unico)} onClick={() => !unico && onCambio(true)}>Un solo concepto de honorarios</button>
+        <button type="button" role="radio" aria-checked={!unico} disabled={disabled} className={seg(!unico)} onClick={() => unico && onCambio(false)}>Detallado</button>
+      </div>
+      <p className="text-[11px] text-slate-500">{unico ? 'Honorarios y gastos se timbran juntos como un solo concepto de honorarios.' : 'Cada concepto (honorarios, gastos…) va por separado, como en la factura de Books.'}{sugerido ? ' Para este cliente se sugiere un solo concepto.' : ''}</p>
+    </div>
+  )
+}
+
 // Por qué no se puede timbrar desde esta pantalla (texto para el usuario).
 function motivoNoTimbra(p: Proveedor | null, error: string): string {
   if (!p) return error ? 'No se pudo consultar el proveedor de CFDI.' : 'Consultando el proveedor de CFDI…'
@@ -239,6 +255,10 @@ function App() {
 
                   <Mensajes bloqueantes={d.bloqueantes} avisos={d.avisos.filter(a => !(d.requiere_confirmar_tipo_cambio && /REVISA EL TIPO DE CAMBIO/i.test(a)))}
                     ayuda="Corrige los datos en Books (o en Configuración del despacho → Conceptos de factura, o la razón social) y pulsa Actualizar." />
+                  {d.concepto_unico_sugerido !== undefined && d.concepto_unico_sugerido !== null && (
+                    <ConceptoUnico unico={opts.concepto_unico ?? siUnico(d.concepto_unico_sugerido)} sugerido={siUnico(d.concepto_unico_sugerido)}
+                      onCambio={v => cambiarMoneda({ ...opts, concepto_unico: v })} disabled={prep.loading || timbrando.activo} />
+                  )}
                   <MonedaTc monedaFactura={d.moneda_factura ?? d.moneda} info={d.tipo_cambio_info} opciones={{ ...opts, moneda: opts.moneda ?? d.opciones?.moneda, tc_fuente: opts.tc_fuente ?? d.opciones?.tc_fuente, tipo_cambio: opts.tipo_cambio }}
                     conMoneda onCambio={cambiarMoneda} disabled={prep.loading || timbrando.activo} />
                   {d.requiere_confirmar_tipo_cambio && (
