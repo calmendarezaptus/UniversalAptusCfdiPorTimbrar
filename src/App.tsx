@@ -23,7 +23,8 @@ const th = 'py-1.5 pr-3 font-medium text-[11px] text-slate-500 text-left'
 const num = 'tabular-nums text-right whitespace-nowrap'
 
 const siUnico = (v: unknown) => v === true || v === 1 || v === '1'
-// Un solo concepto de honorarios o detallado. Solo aparece si el servidor manda la sugerencia.
+// Un solo concepto de honorarios o detallado. Solo aparece si el servidor manda la sugerencia (la regla la
+// decide el servidor; al cambiar la moneda se descarta la elección y vale la nueva sugerencia).
 function ConceptoUnico({ unico, sugerido, onCambio, disabled }: { unico: boolean; sugerido: boolean; onCambio: (v: boolean) => void; disabled?: boolean }) {
   const seg = (on: boolean) => cn('px-3 h-8 text-xs font-semibold rounded-md border whitespace-nowrap disabled:opacity-50', on ? 'bg-white text-theme-text shadow-sm border-slate-200' : 'text-slate-500 border-transparent hover:bg-theme-light')
   return (
@@ -33,7 +34,7 @@ function ConceptoUnico({ unico, sugerido, onCambio, disabled }: { unico: boolean
         <button type="button" role="radio" aria-checked={unico} disabled={disabled} className={seg(unico)} onClick={() => !unico && onCambio(true)}>Un solo concepto de honorarios</button>
         <button type="button" role="radio" aria-checked={!unico} disabled={disabled} className={seg(!unico)} onClick={() => unico && onCambio(false)}>Detallado</button>
       </div>
-      <p className="text-[11px] text-slate-500">{unico ? 'Honorarios y gastos se timbran juntos como un solo concepto de honorarios.' : 'Cada concepto (honorarios, gastos…) va por separado, como en la factura de Books.'}{sugerido ? ' Para este cliente se sugiere un solo concepto.' : ''}</p>
+      <p className="text-[11px] text-slate-500">{unico ? 'Honorarios y gastos se timbran juntos como un solo concepto de honorarios.' : 'Cada concepto (honorarios, gastos…) va por separado, como en la factura de Books.'}{sugerido ? ' Sugerido para este CFDI: un solo concepto.' : ''}</p>
     </div>
   )
 }
@@ -260,7 +261,7 @@ function App() {
                       onCambio={v => cambiarMoneda({ ...opts, concepto_unico: v })} disabled={prep.loading || timbrando.activo} />
                   )}
                   <MonedaTc monedaFactura={d.moneda_factura ?? d.moneda} info={d.tipo_cambio_info} opciones={{ ...opts, moneda: opts.moneda ?? d.opciones?.moneda, tc_fuente: opts.tc_fuente ?? d.opciones?.tc_fuente, tipo_cambio: opts.tipo_cambio }}
-                    conMoneda onCambio={cambiarMoneda} disabled={prep.loading || timbrando.activo} />
+                    conMoneda onCambio={o => cambiarMoneda((o.moneda ?? 'factura') !== (opts.moneda ?? d.opciones?.moneda ?? 'factura') ? { ...o, concepto_unico: undefined } : o)} disabled={prep.loading || timbrando.activo} />
                   {d.requiere_confirmar_tipo_cambio && (
                     <label className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-2 text-xs text-red-800">
                       <input type="checkbox" className="mt-0.5" checked={confirmarTc} onChange={e => setConfirmarTc(e.target.checked)} />
