@@ -100,7 +100,8 @@ function App() {
       // Los datos fiscales originales salen de una vista previa sin cambios del usuario.
       if (!o.fiscales) setFiscalesBase(fiscalesDe(data))
     }
-    catch (e) { setPrep({ data: null, loading: false, error: e instanceof Error ? e.message : 'No se pudo preparar el CFDI.' }) }
+    // Si falla al recalcular (p. ej. un dato fiscal que el servidor rechaza), se queda el detalle anterior para poder corregirlo.
+    catch (e) { setPrep(p => ({ data: p.data && p.data.invoice_id === id ? p.data : null, loading: false, error: e instanceof Error ? e.message : 'No se pudo preparar el CFDI.' })) }
   }
   useEffect(() => { if (sel) { setResultado(null); setOpts({}); setFiscalesBase(null); setConfirmarTc(false); setModoPanel('completa'); void cargarPrep(sel, {}) } }, [sel]) // eslint-disable-line react-hooks/exhaustive-deps
   // Una factura ya timbrada en parte solo se puede seguir timbrando por partes.
@@ -223,8 +224,8 @@ function App() {
           <section ref={detalleRef} className="border border-slate-200 rounded-xl bg-white p-3 sm:p-4 min-w-0 print:hidden">
             {agrupando && org ? <PanelAgrupado org={org} facturas={agrupadas} puedeTimbrar={puedeTimbrar} motivoSinTimbrar={motivoSinTimbrar} onTimbrado={() => { setMarcadas([]); void load() }} onQuitar={id => setMarcadas(m => m.filter(x => x !== id))} avisar={avisar} />
               : !sel ? <p className="text-sm text-slate-500 flex items-center gap-1.5"><Info className="w-4 h-4" />Elige una factura para ver cómo quedaría su CFDI, o marca varias del mismo cliente para timbrarlas en un solo CFDI.</p>
-              : prep.loading ? <p role="status" className="text-sm text-slate-600 flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin text-theme-text" />Armando el CFDI con los datos de Books…</p>
-              : prep.error ? <p role="alert" className="text-sm text-red-700">{prep.error}</p>
+              : prep.loading && !d ? <p role="status" className="text-sm text-slate-600 flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin text-theme-text" />Armando el CFDI con los datos de Books…</p>
+              : prep.error && !d ? <p role="alert" className="text-sm text-red-700">{prep.error}</p>
               : d && (
                 <div className="space-y-4">
                   <div className="flex flex-wrap items-start justify-between gap-2">
@@ -268,7 +269,7 @@ function App() {
                       nombre={d.concepto_unico_sugerido.nombre || d.concepto_unico_sugerido.clave} sugerido={d.concepto_unico_origen === 'omision'}
                       onCambio={v => cambiarMoneda({ ...opts, concepto_unico: v ? d.concepto_unico_sugerido!.clave : '' })} disabled={prep.loading || timbrando.activo} />
                   )}
-                  {d.datos_fiscales && org && <DatosFiscalesForm org={org} actuales={fiscalesBase ?? fiscalesDe(d)} value={opts.fiscales} onCambio={f => cambiarMoneda({ ...opts, fiscales: f })} disabled={prep.loading || timbrando.activo} />}
+                  {d.datos_fiscales && org && <DatosFiscalesForm org={org} actuales={fiscalesBase ?? fiscalesDe(d)} vigentes={fiscalesDe(d)} value={opts.fiscales} onCambio={f => cambiarMoneda({ ...opts, fiscales: f })} disabled={prep.loading || timbrando.activo} />}
                   <MonedaTc monedaFactura={d.moneda_factura ?? d.moneda} info={d.tipo_cambio_info} opciones={{ ...opts, moneda: opts.moneda ?? d.opciones?.moneda, tc_fuente: opts.tc_fuente ?? d.opciones?.tc_fuente, tipo_cambio: opts.tipo_cambio }}
                     conMoneda onCambio={o => cambiarMoneda((o.moneda ?? 'factura') !== (opts.moneda ?? d.opciones?.moneda ?? 'factura') ? { ...o, concepto_unico: undefined } : o)} disabled={prep.loading || timbrando.activo} />
                   {d.requiere_confirmar_tipo_cambio && (
@@ -278,6 +279,7 @@ function App() {
                     </label>
                   )}
                   {prep.loading && <p role="status" className="text-xs text-slate-500 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />Recalculando…</p>}
+                  {prep.error && <p role="alert" className="text-xs text-red-700">No se pudo recalcular: {prep.error}</p>}
                   {!!d.cfdi_existentes?.length && <p className="text-xs text-slate-600">CFDI anteriores de esta factura: {d.cfdi_existentes.map(c => <a key={c.id} href={urlEmitido(c)} className="underline mr-2">{c.serie}-{c.folio}{etiquetaParte(c) ? ` · ${etiquetaParte(c)}` : ''} ({c.estado})</a>)}</p>}
 
                   {d.receptor && (
@@ -320,11 +322,11 @@ function App() {
 
                   <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-3">
                     {borrador && borrador !== 'cargando' && <p role="alert" className="text-xs text-red-700 mr-auto">{borrador}</p>}
-                    <Button variant="outline" className="h-10 gap-1.5 border-slate-200" disabled={!d.puede_timbrar || borrador === 'cargando' || !puedeVistaPrevia} onClick={() => void verBorrador()}
+                    <Button variant="outline" className="h-10 gap-1.5 border-slate-200" disabled={!d.puede_timbrar || borrador === 'cargando' || !puedeVistaPrevia || prep.loading || !!prep.error} onClick={() => void verBorrador()}
                       title={!d.puede_timbrar ? 'Primero resuelve lo que impide timbrar' : !puedeVistaPrevia ? motivoSinTimbrar : 'PDF de cómo quedaría, sin timbrar'}>
                       {borrador === 'cargando' ? <Loader2 className="w-4 h-4 animate-spin" /> : <ExternalLink className="w-4 h-4" />}Vista previa PDF
                     </Button>
-                    <Button className={cn('h-10 gap-1.5 border-0', gradientBtnCls)} disabled={!d.puede_timbrar || !puedeTimbrar || timbrando.activo || prep.loading || resultado?.estado === 'vigente' || (!!d.requiere_confirmar_tipo_cambio && !confirmarTc)} onClick={() => void timbrar()}
+                    <Button className={cn('h-10 gap-1.5 border-0', gradientBtnCls)} disabled={!d.puede_timbrar || !puedeTimbrar || timbrando.activo || prep.loading || !!prep.error || resultado?.estado === 'vigente' || (!!d.requiere_confirmar_tipo_cambio && !confirmarTc)} onClick={() => void timbrar()}
                       title={!puedeTimbrar ? motivoSinTimbrar : !d.puede_timbrar ? 'Primero resuelve lo que impide timbrar' : undefined}>
                       {timbrando.activo ? <Loader2 className="w-4 h-4 animate-spin" /> : <Stamp className="w-4 h-4" />}Timbrar CFDI
                     </Button>

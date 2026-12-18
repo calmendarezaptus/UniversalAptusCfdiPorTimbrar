@@ -143,7 +143,7 @@ export function PanelDivision({ org, invoiceId, d, tipo, opts, setOpts, fiscales
         {tipo === 'conceptos' ? 'Cada concepto va entero en un CFDI; todos quedan ligados a esta factura.' : 'Tú decides el importe (con IVA) de cada CFDI. Lo que no timbres queda como saldo de la factura.'}
         {' '}Por timbrar: <b className="tabular-nums">{formatMoney(saldo, monedaFactura)}</b>{!!d.timbrado && <> (ya timbrado {formatMoney(d.timbrado, monedaFactura)})</>}.
       </p>
-      {d.datos_fiscales && <DatosFiscalesForm org={org} actuales={fiscalesBase} value={opts.fiscales} onCambio={fi => setOpts({ ...opts, fiscales: fi })} disabled={previa.loading || timbrando}
+      {d.datos_fiscales && <DatosFiscalesForm org={org} actuales={fiscalesBase} vigentes={p?.datos_fiscales ? fiscalesDeRespuesta({ datos_fiscales: p.datos_fiscales }) : null} value={opts.fiscales} onCambio={fi => setOpts({ ...opts, fiscales: fi })} disabled={previa.loading || timbrando}
         nota="Aplican a todos los CFDI de esta división; no modifican la factura ni el cliente en Books." />}
       <MonedaTc monedaFactura={monedaFactura} info={p?.tipo_cambio_info ?? d.tipo_cambio_info} opciones={opts} conMoneda onCambio={setOpts} disabled={previa.loading || timbrando} />
 
@@ -315,7 +315,7 @@ export function PanelAgrupado({ org, facturas, puedeTimbrar, motivoSinTimbrar = 
       </table>
 
       <SelectorReceptor org={org} clienteId={facturas[0]?.cliente_id} value={opts.receptor_id} onCambio={v => setOpts(o => ({ ...o, receptor_id: v }))} disabled={timbrando} />
-      {fiscalesBase && <DatosFiscalesForm org={org} actuales={fiscalesBase} value={opts.fiscales} onCambio={fi => setOpts(o => ({ ...o, fiscales: fi }))} disabled={previa.loading || timbrando}
+      {fiscalesBase && <DatosFiscalesForm org={org} actuales={fiscalesBase} vigentes={p?.datos_fiscales ? fiscalesDeRespuesta(p) : null} value={opts.fiscales} onCambio={fi => setOpts(o => ({ ...o, fiscales: fi }))} disabled={previa.loading || timbrando}
         nota="Cambia lo que necesites y vuelve a armar la vista previa; no modifica las facturas ni el cliente en Books." />}
       <MonedaTc monedaFactura={facturas[0]?.moneda} info={p?.tipo_cambio_info} opciones={opts} conMoneda onCambio={o => setOpts(o)} disabled={previa.loading || timbrando} />
       <div className="flex flex-wrap items-end justify-between gap-3">
