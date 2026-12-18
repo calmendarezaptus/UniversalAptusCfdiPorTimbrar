@@ -3,16 +3,18 @@ import { RotateCcw } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { inputCls, labelCls } from '@/lib/ui'
 import { CAMPOS_FISCALES, getCatalogosFiscales, type CatalogosFiscales, type DatosFiscales, type DatosFiscalesResp } from '@/lib/cfdi'
-import { avisosFiscales, FORMAS_PAGO, METODOS_PAGO, REGIMENES, USOS_CFDI, type Opcion } from '@/lib/sat'
+import { avisosFiscales, FORMAS_PAGO, METODOS_PAGO, REGIMENES, TIPOS_RECEPTOR, USOS_CFDI, type Opcion } from '@/lib/sat'
 
 // Lo que saldría en el CFDI sin cambios del usuario: valor inicial de cada campo.
-export type FiscalesActuales = { metodo_pago?: string | null; forma_pago?: string | null; uso_cfdi?: string | null; regimen_fiscal?: string | null; rfc?: string | null }
+// tipo_receptor solo viene si el servidor permite cambiarlo; si no, el selector no aparece.
+export type FiscalesActuales = { metodo_pago?: string | null; forma_pago?: string | null; uso_cfdi?: string | null; regimen_fiscal?: string | null; tipo_receptor?: string | null; rfc?: string | null }
 type Campo = typeof CAMPOS_FISCALES[number]
 
 // Datos fiscales de una respuesta de preparar (o los de siempre, si el servidor no los manda).
-export const fiscalesDeRespuesta = (r: { datos_fiscales?: DatosFiscalesResp | null; metodo_pago?: string; forma_pago?: string; receptor?: { uso_cfdi?: string; regimen_fiscal?: string; rfc?: string } | null }): FiscalesActuales => ({
+export const fiscalesDeRespuesta = (r: { datos_fiscales?: DatosFiscalesResp | null; metodo_pago?: string; forma_pago?: string; receptor?: { uso_cfdi?: string; regimen_fiscal?: string; rfc?: string; tipo?: string } | null }): FiscalesActuales => ({
   metodo_pago: r.datos_fiscales?.metodo_pago ?? r.metodo_pago, forma_pago: r.datos_fiscales?.forma_pago ?? r.forma_pago,
   uso_cfdi: r.datos_fiscales?.uso_cfdi ?? r.receptor?.uso_cfdi, regimen_fiscal: r.datos_fiscales?.regimen_fiscal ?? r.receptor?.regimen_fiscal, rfc: r.receptor?.rfc,
+  ...(r.datos_fiscales && 'tipo_receptor' in r.datos_fiscales ? { tipo_receptor: r.datos_fiscales.tipo_receptor ?? r.receptor?.tipo } : {}),
 })
 
 // Catálogos del servidor, una vez por organización (si fallan, se usan las listas completas).
@@ -59,6 +61,7 @@ export function DatosFiscalesForm({ org, actuales, value, onCambio, disabled, no
     return !u || !u.regimenes || !regimen || u.regimenes.includes(regimen)
   })
   const campos: { k: Campo; label: string; opciones: Opcion[]; fijo?: boolean }[] = [
+    ...(actuales.tipo_receptor !== undefined ? [{ k: 'tipo_receptor' as Campo, label: 'Tipo de receptor', opciones: TIPOS_RECEPTOR }] : []),
     { k: 'metodo_pago', label: 'Método de pago', opciones: METODOS_PAGO },
     { k: 'forma_pago', label: 'Forma de pago', opciones: FORMAS_PAGO },
     { k: 'uso_cfdi', label: 'Uso del CFDI', opciones: usos, fijo: generico },
