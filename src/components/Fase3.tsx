@@ -4,6 +4,7 @@ import { ExternalLink, FileCheck2, Layers, Loader2, Minus, Plus, Split, Stamp } 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Archivos, EstadoBadge, Mensajes, MonedaTc, SelectorReceptor, urlEmitido } from '@/components/Comun'
+import { DatosFiscalesForm, type FiscalesActuales } from '@/components/DatosFiscales'
 import { cn } from '@/lib/utils'
 import { gradientBtnCls, inputCls, labelCls } from '@/lib/ui'
 import {
@@ -64,8 +65,8 @@ const repartirIgual = (saldo: number, n: number) => {
 // ── Dividir una factura en varios CFDI ──
 // Por conceptos: cada línea va entera en una parte (p. ej. honorarios en una y gastos en otra).
 // Por importe: el usuario decide cuánto lleva cada parte (con IVA); lo que no se timbre queda como saldo.
-export function PanelDivision({ org, invoiceId, d, tipo, opts, setOpts, puedeTimbrar, motivoSinTimbrar = '', onTimbrado, avisar }: {
-  org: string; invoiceId: string; d: Preparado; tipo: 'conceptos' | 'importe'; opts: OpcionesMoneda; setOpts: (o: OpcionesMoneda) => void
+export function PanelDivision({ org, invoiceId, d, tipo, opts, setOpts, fiscalesBase, puedeTimbrar, motivoSinTimbrar = '', onTimbrado, avisar }: {
+  org: string; invoiceId: string; d: Preparado; tipo: 'conceptos' | 'importe'; opts: OpcionesMoneda; setOpts: (o: OpcionesMoneda) => void; fiscalesBase: FiscalesActuales
   puedeTimbrar: boolean; motivoSinTimbrar?: string; onTimbrado: () => void; avisar: Aviso
 }) {
   const lineas = useMemo(() => (d.lineas ?? []).filter(l => l.timbrable && l.saldo > 0), [d.lineas])
@@ -93,7 +94,7 @@ export function PanelDivision({ org, invoiceId, d, tipo, opts, setOpts, puedeTim
   const [resultado, setResultado] = useState<Cfdi[]>([])
   const solicitud = useRef(nuevaSolicitud())
   const invalidar = () => { setPrevia({ data: null, loading: false, error: '' }); setConfirmarTc(false); solicitud.current = nuevaSolicitud() }
-  useEffect(invalidar, [tipo, opts.moneda, opts.tc_fuente, opts.tipo_cambio, opts.receptor_id]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(invalidar, [tipo, opts.moneda, opts.tc_fuente, opts.tipo_cambio, opts.receptor_id, JSON.stringify(opts.fiscales ?? {})]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const cambiarN = (k: number) => {
     const m = Math.max(2, Math.min(MAX_PARTES_UI, k))
@@ -142,6 +143,8 @@ export function PanelDivision({ org, invoiceId, d, tipo, opts, setOpts, puedeTim
         {tipo === 'conceptos' ? 'Cada concepto va entero en un CFDI; todos quedan ligados a esta factura.' : 'Tú decides el importe (con IVA) de cada CFDI. Lo que no timbres queda como saldo de la factura.'}
         {' '}Por timbrar: <b className="tabular-nums">{formatMoney(saldo, monedaFactura)}</b>{!!d.timbrado && <> (ya timbrado {formatMoney(d.timbrado, monedaFactura)})</>}.
       </p>
+      <DatosFiscalesForm actuales={fiscalesBase} value={opts.fiscales} onCambio={fi => setOpts({ ...opts, fiscales: fi })} disabled={previa.loading || timbrando}
+        nota="Aplican a todos los CFDI de esta división; no modifican la factura ni el cliente en Books." />
       <MonedaTc monedaFactura={monedaFactura} info={p?.tipo_cambio_info ?? d.tipo_cambio_info} opciones={opts} conMoneda onCambio={setOpts} disabled={previa.loading || timbrando} />
 
       <div className="flex flex-wrap items-end gap-3">
@@ -252,18 +255,24 @@ export function PanelAgrupado({ org, facturas, puedeTimbrar, motivoSinTimbrar = 
   const monedas = new Set(facturas.map(f => f.moneda))
   const [consolidar, setConsolidar] = useState(false)
   const [opts, setOpts] = useState<OpcionesMoneda>({})
+  // Datos fiscales originales: de la primera vista previa armada sin cambios del usuario.
+  const [fiscalesBase, setFiscalesBase] = useState<FiscalesActuales>({})
   const [previa, setPrevia] = useState<{ data: Agrupado | null; loading: boolean; error: string }>({ data: null, loading: false, error: '' })
   const [confirmarTc, setConfirmarTc] = useState(false)
   const [timbrando, setTimbrando] = useState(false)
   const [resultado, setResultado] = useState<Cfdi[]>([])
   const solicitud = useRef(nuevaSolicitud())
   const clave = ids.join(',')
-  useEffect(() => { setPrevia({ data: null, loading: false, error: '' }); setConfirmarTc(false); solicitud.current = nuevaSolicitud() }, [clave, consolidar, opts.moneda, opts.tc_fuente, opts.tipo_cambio, opts.receptor_id])
-  useEffect(() => { setResultado([]) }, [clave])
+  useEffect(() => { setPrevia({ data: null, loading: false, error: '' }); setConfirmarTc(false); solicitud.current = nuevaSolicitud() }, [clave, consolidar, opts.moneda, opts.tc_fuente, opts.tipo_cambio, opts.receptor_id, JSON.stringify(opts.fiscales ?? {})])
+  useEffect(() => { setResultado([]); setFiscalesBase({}); setOpts(o => ({ ...o, fiscales: undefined })) }, [clave, opts.receptor_id])
 
   const armar = async () => {
     setPrevia({ data: null, loading: true, error: '' })
-    try { setPrevia({ data: await prepararAgrupado(org, ids, consolidar, opts), loading: false, error: '' }) }
+    try {
+      const data = await prepararAgrupado(org, ids, consolidar, opts)
+      setPrevia({ data, loading: false, error: '' })
+      if (!opts.fiscales) setFiscalesBase({ metodo_pago: data.metodo_pago, forma_pago: data.forma_pago, uso_cfdi: data.receptor?.uso_cfdi, regimen_fiscal: data.receptor?.regimen_fiscal, rfc: data.receptor?.rfc })
+    }
     catch (e) { setPrevia({ data: null, loading: false, error: e instanceof Error ? e.message : 'No se pudo armar la vista previa.' }) }
   }
   const p = previa.data
@@ -305,6 +314,8 @@ export function PanelAgrupado({ org, facturas, puedeTimbrar, motivoSinTimbrar = 
       </table>
 
       <SelectorReceptor org={org} clienteId={facturas[0]?.cliente_id} value={opts.receptor_id} onCambio={v => setOpts(o => ({ ...o, receptor_id: v }))} disabled={timbrando} />
+      <DatosFiscalesForm actuales={fiscalesBase} value={opts.fiscales} onCambio={fi => setOpts(o => ({ ...o, fiscales: fi }))} disabled={previa.loading || timbrando}
+        nota={fiscalesBase.metodo_pago ? undefined : 'Arma la vista previa para ver los datos que saldrían; luego puedes cambiarlos y volver a armarla.'} />
       <MonedaTc monedaFactura={facturas[0]?.moneda} info={p?.tipo_cambio_info} opciones={opts} conMoneda onCambio={o => setOpts(o)} disabled={previa.loading || timbrando} />
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="space-y-1"><span className={cn(labelCls, 'block')}>Conceptos del CFDI</span>

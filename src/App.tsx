@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input'
 import { StatusModal, type StatusModalType } from '@/components/StatusModal'
 import { Archivos, AvisoProveedor, Encabezado, EstadoBadge, Mensajes, MonedaTc, NavCfdi, SelectorReceptor, urlEmitido } from '@/components/Comun'
 import { PanelAgrupado, PanelDivision } from '@/components/Fase3'
+import { DatosFiscalesForm, type FiscalesActuales } from '@/components/DatosFiscales'
 import { cn } from '@/lib/utils'
 import { gradientBtnCls, inputCls, useTheme } from '@/lib/ui'
 import {
@@ -37,6 +38,8 @@ function ConceptoUnico({ unico, nombre, sugerido, onCambio, disabled }: { unico:
     </div>
   )
 }
+
+const fiscalesDe = (d: Preparado): FiscalesActuales => ({ metodo_pago: d.metodo_pago, forma_pago: d.forma_pago, uso_cfdi: d.receptor?.uso_cfdi, regimen_fiscal: d.receptor?.regimen_fiscal, rfc: d.receptor?.rfc })
 
 // Por qué no se puede timbrar desde esta pantalla (texto para el usuario).
 function motivoNoTimbra(p: Proveedor | null, error: string): string {
@@ -86,16 +89,22 @@ function App() {
   const [prep, setPrep] = useState<{ data: Preparado | null; loading: boolean; error: string }>({ data: null, loading: false, error: '' })
   // Moneda y tipo de cambio elegidos para esta factura (se mandan igual a la vista previa, al borrador y al timbrar).
   const [opts, setOpts] = useState<OpcionesMoneda>({})
+  const [fiscalesBase, setFiscalesBase] = useState<FiscalesActuales | null>(null)
   const [confirmarTc, setConfirmarTc] = useState(false)
   // Completa, o dividida en varios CFDI por conceptos o por importe.
   const [modoPanel, setModoPanel] = useState<ModoPanel>('completa')
   const cargarPrep = async (id: string, o: OpcionesMoneda = opts) => {
     if (!org) return
     setPrep(p => ({ data: p.data && p.data.invoice_id === id ? p.data : null, loading: true, error: '' }))
-    try { setPrep({ data: await prepararFactura(org, id, o), loading: false, error: '' }) }
+    try {
+      const data = await prepararFactura(org, id, o)
+      setPrep({ data, loading: false, error: '' })
+      // Los datos fiscales originales salen de una vista previa sin cambios del usuario.
+      if (!o.fiscales) setFiscalesBase(fiscalesDe(data))
+    }
     catch (e) { setPrep({ data: null, loading: false, error: e instanceof Error ? e.message : 'No se pudo preparar el CFDI.' }) }
   }
-  useEffect(() => { if (sel) { setResultado(null); setOpts({}); setConfirmarTc(false); setModoPanel('completa'); void cargarPrep(sel, {}) } }, [sel]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (sel) { setResultado(null); setOpts({}); setFiscalesBase(null); setConfirmarTc(false); setModoPanel('completa'); void cargarPrep(sel, {}) } }, [sel]) // eslint-disable-line react-hooks/exhaustive-deps
   // Una factura ya timbrada en parte solo se puede seguir timbrando por partes.
   const parcial = !!prep.data && (prep.data.timbrado ?? 0) > 0
   useEffect(() => { if (parcial && modoPanel === 'completa') setModoPanel('importe') }, [parcial]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -241,9 +250,9 @@ function App() {
                         onClick={() => setModoPanel(m)}>{l}</button>
                     ))}
                   </div>
-                  {org && <SelectorReceptor org={org} clienteId={d.cliente?.id} value={opts.receptor_id} onCambio={v => cambiarMoneda({ ...opts, receptor_id: v })} disabled={prep.loading || timbrando.activo} />}
+                  {org && <SelectorReceptor org={org} clienteId={d.cliente?.id} value={opts.receptor_id} onCambio={v => cambiarMoneda({ ...opts, receptor_id: v, fiscales: undefined })} disabled={prep.loading || timbrando.activo} />}
                   {modoPanel !== 'completa' && org && sel ? (
-                    <PanelDivision key={sel + modoPanel} org={org} invoiceId={sel} d={d} tipo={modoPanel} opts={opts} setOpts={o => setOpts(o)} puedeTimbrar={puedeTimbrar} motivoSinTimbrar={motivoSinTimbrar} onTimbrado={() => { void load(); void cargarPrep(sel, opts) }} avisar={avisar} />
+                    <PanelDivision key={sel + modoPanel} org={org} invoiceId={sel} d={d} tipo={modoPanel} opts={opts} setOpts={o => setOpts(o)} fiscalesBase={fiscalesBase ?? fiscalesDe(d)} puedeTimbrar={puedeTimbrar} motivoSinTimbrar={motivoSinTimbrar} onTimbrado={() => { void load(); void cargarPrep(sel, opts) }} avisar={avisar} />
                   ) : (<>
 
                   {resultado?.estado === 'vigente' && (
@@ -261,6 +270,7 @@ function App() {
                       nombre={d.concepto_unico_sugerido.nombre || d.concepto_unico_sugerido.clave} sugerido={d.concepto_unico_origen === 'omision'}
                       onCambio={v => cambiarMoneda({ ...opts, concepto_unico: v ? d.concepto_unico_sugerido!.clave : '' })} disabled={prep.loading || timbrando.activo} />
                   )}
+                  <DatosFiscalesForm actuales={fiscalesBase ?? fiscalesDe(d)} value={opts.fiscales} onCambio={f => cambiarMoneda({ ...opts, fiscales: f })} disabled={prep.loading || timbrando.activo} />
                   <MonedaTc monedaFactura={d.moneda_factura ?? d.moneda} info={d.tipo_cambio_info} opciones={{ ...opts, moneda: opts.moneda ?? d.opciones?.moneda, tc_fuente: opts.tc_fuente ?? d.opciones?.tc_fuente, tipo_cambio: opts.tipo_cambio }}
                     conMoneda onCambio={o => cambiarMoneda((o.moneda ?? 'factura') !== (opts.moneda ?? d.opciones?.moneda ?? 'factura') ? { ...o, concepto_unico: undefined } : o)} disabled={prep.loading || timbrando.activo} />
                   {d.requiere_confirmar_tipo_cambio && (
