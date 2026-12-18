@@ -10,7 +10,7 @@ import { Input } from '@/components/ui/input'
 import { StatusModal, type StatusModalType } from '@/components/StatusModal'
 import { Archivos, AvisoProveedor, Encabezado, EstadoBadge, Mensajes, MonedaTc, NavCfdi, SelectorReceptor, urlEmitido } from '@/components/Comun'
 import { PanelAgrupado, PanelDivision } from '@/components/Fase3'
-import { DatosFiscalesForm, type FiscalesActuales } from '@/components/DatosFiscales'
+import { DatosFiscalesForm, fiscalesDeRespuesta as fiscalesDe, type FiscalesActuales } from '@/components/DatosFiscales'
 import { cn } from '@/lib/utils'
 import { gradientBtnCls, inputCls, useTheme } from '@/lib/ui'
 import {
@@ -38,8 +38,6 @@ function ConceptoUnico({ unico, nombre, sugerido, onCambio, disabled }: { unico:
     </div>
   )
 }
-
-const fiscalesDe = (d: Preparado): FiscalesActuales => ({ metodo_pago: d.metodo_pago, forma_pago: d.forma_pago, uso_cfdi: d.receptor?.uso_cfdi, regimen_fiscal: d.receptor?.regimen_fiscal, rfc: d.receptor?.rfc })
 
 // Por qué no se puede timbrar desde esta pantalla (texto para el usuario).
 function motivoNoTimbra(p: Proveedor | null, error: string): string {
@@ -270,7 +268,7 @@ function App() {
                       nombre={d.concepto_unico_sugerido.nombre || d.concepto_unico_sugerido.clave} sugerido={d.concepto_unico_origen === 'omision'}
                       onCambio={v => cambiarMoneda({ ...opts, concepto_unico: v ? d.concepto_unico_sugerido!.clave : '' })} disabled={prep.loading || timbrando.activo} />
                   )}
-                  <DatosFiscalesForm actuales={fiscalesBase ?? fiscalesDe(d)} value={opts.fiscales} onCambio={f => cambiarMoneda({ ...opts, fiscales: f })} disabled={prep.loading || timbrando.activo} />
+                  {d.datos_fiscales && org && <DatosFiscalesForm org={org} actuales={fiscalesBase ?? fiscalesDe(d)} value={opts.fiscales} onCambio={f => cambiarMoneda({ ...opts, fiscales: f })} disabled={prep.loading || timbrando.activo} />}
                   <MonedaTc monedaFactura={d.moneda_factura ?? d.moneda} info={d.tipo_cambio_info} opciones={{ ...opts, moneda: opts.moneda ?? d.opciones?.moneda, tc_fuente: opts.tc_fuente ?? d.opciones?.tc_fuente, tipo_cambio: opts.tipo_cambio }}
                     conMoneda onCambio={o => cambiarMoneda((o.moneda ?? 'factura') !== (opts.moneda ?? d.opciones?.moneda ?? 'factura') ? { ...o, concepto_unico: undefined } : o)} disabled={prep.loading || timbrando.activo} />
                   {d.requiere_confirmar_tipo_cambio && (

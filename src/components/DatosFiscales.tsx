@@ -1,33 +1,71 @@
+import { useEffect, useState } from 'react'
 import { RotateCcw } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { inputCls, labelCls } from '@/lib/ui'
-import { CAMPOS_FISCALES, type DatosFiscales } from '@/lib/cfdi'
+import { CAMPOS_FISCALES, getCatalogosFiscales, type CatalogosFiscales, type DatosFiscales, type DatosFiscalesResp } from '@/lib/cfdi'
 import { avisosFiscales, FORMAS_PAGO, METODOS_PAGO, REGIMENES, USOS_CFDI, type Opcion } from '@/lib/sat'
 
-// Lo que hoy saldría en el CFDI (de la vista previa): sirve de valor inicial de cada campo.
+// Lo que saldría en el CFDI sin cambios del usuario: valor inicial de cada campo.
 export type FiscalesActuales = { metodo_pago?: string | null; forma_pago?: string | null; uso_cfdi?: string | null; regimen_fiscal?: string | null; rfc?: string | null }
+type Campo = typeof CAMPOS_FISCALES[number]
 
-const CAMPOS: { k: typeof CAMPOS_FISCALES[number]; label: string; opciones: Opcion[] }[] = [
-  { k: 'metodo_pago', label: 'Método de pago', opciones: METODOS_PAGO },
-  { k: 'forma_pago', label: 'Forma de pago', opciones: FORMAS_PAGO },
-  { k: 'uso_cfdi', label: 'Uso del CFDI', opciones: USOS_CFDI },
-  { k: 'regimen_fiscal', label: 'Régimen fiscal del receptor', opciones: REGIMENES },
-]
+// Datos fiscales de una respuesta de preparar (o los de siempre, si el servidor no los manda).
+export const fiscalesDeRespuesta = (r: { datos_fiscales?: DatosFiscalesResp | null; metodo_pago?: string; forma_pago?: string; receptor?: { uso_cfdi?: string; regimen_fiscal?: string; rfc?: string } | null }): FiscalesActuales => ({
+  metodo_pago: r.datos_fiscales?.metodo_pago ?? r.metodo_pago, forma_pago: r.datos_fiscales?.forma_pago ?? r.forma_pago,
+  uso_cfdi: r.datos_fiscales?.uso_cfdi ?? r.receptor?.uso_cfdi, regimen_fiscal: r.datos_fiscales?.regimen_fiscal ?? r.receptor?.regimen_fiscal, rfc: r.receptor?.rfc,
+})
 
-// Datos fiscales editables al timbrar. Solo se guardan los campos que el usuario cambió; un campo que
-// vuelve a su valor original deja de mandarse.
-export function DatosFiscalesForm({ actuales, value, onCambio, disabled, nota }: {
-  actuales: FiscalesActuales; value?: DatosFiscales; onCambio: (v: DatosFiscales | undefined) => void; disabled?: boolean; nota?: string
+// Catálogos del servidor, una vez por organización (si fallan, se usan las listas completas).
+const cache = new Map<string, Promise<CatalogosFiscales | null>>()
+function useCatalogos(org: string) {
+  const [c, setC] = useState<CatalogosFiscales | null>(null)
+  useEffect(() => {
+    let vivo = true
+    if (!cache.has(org)) cache.set(org, getCatalogosFiscales(org).catch(() => { cache.delete(org); return null }))
+    void cache.get(org)!.then(x => { if (vivo) setC(x) })
+    return () => { vivo = false }
+  }, [org])
+  return c
+}
+
+const GENERICOS = ['XAXX010101000', 'XEXX010101000']
+const persona = (rfc?: string | null) => (rfc?.length === 12 ? 'moral' : rfc?.length === 13 ? 'fisica' : null)
+
+// Datos fiscales editables al timbrar. Solo se mandan los campos que el usuario cambió; uno que vuelve a su
+// valor original deja de mandarse.
+export function DatosFiscalesForm({ org, actuales, value, onCambio, disabled, nota }: {
+  org: string; actuales: FiscalesActuales; value?: DatosFiscales; onCambio: (v: DatosFiscales | undefined) => void; disabled?: boolean; nota?: string
 }) {
+  const cat = useCatalogos(org)
   const v = value ?? {}
-  const efectivo = (k: typeof CAMPOS_FISCALES[number]) => v[k] ?? actuales[k] ?? ''
-  const cambiar = (k: typeof CAMPOS_FISCALES[number], nuevo: string) => {
+  const efectivo = (k: Campo) => v[k] ?? actuales[k] ?? ''
+  const cambiar = (k: Campo, nuevo: string) => {
     const sig: DatosFiscales = { ...v }
     if (!nuevo || nuevo === (actuales[k] ?? '')) delete sig[k]; else (sig as Record<string, string>)[k] = nuevo
     onCambio(Object.keys(sig).length ? sig : undefined)
   }
+  const generico = GENERICOS.includes(actuales.rfc ?? '')
+  // Filtros con las reglas del servidor: régimen del tipo de persona del RFC; uso válido para el régimen.
+  const tipoPersona = persona(actuales.rfc)
+  const regimenes = REGIMENES.filter(o => {
+    const r = cat?.regimenes?.find(x => x.clave === o.v)
+    if (cat?.regimenes && !r) return false
+    return !r || !tipoPersona || r.persona === 'ambas' || r.persona === tipoPersona
+  })
+  const regimen = efectivo('regimen_fiscal')
+  const usos = USOS_CFDI.filter(o => {
+    const u = cat?.usos_cfdi?.find(x => x.clave === o.v)
+    if (cat?.usos_cfdi && !u) return false
+    return !u || !u.regimenes || !regimen || u.regimenes.includes(regimen)
+  })
+  const campos: { k: Campo; label: string; opciones: Opcion[]; fijo?: boolean }[] = [
+    { k: 'metodo_pago', label: 'Método de pago', opciones: METODOS_PAGO },
+    { k: 'forma_pago', label: 'Forma de pago', opciones: FORMAS_PAGO },
+    { k: 'uso_cfdi', label: 'Uso del CFDI', opciones: usos, fijo: generico },
+    { k: 'regimen_fiscal', label: 'Régimen fiscal del receptor', opciones: regimenes, fijo: generico },
+  ]
   const modificados = CAMPOS_FISCALES.filter(k => v[k] !== undefined)
-  const avisos = avisosFiscales({ metodo_pago: efectivo('metodo_pago'), forma_pago: efectivo('forma_pago'), uso_cfdi: efectivo('uso_cfdi'), regimen_fiscal: efectivo('regimen_fiscal'), rfc: actuales.rfc ?? undefined })
+  const avisos = avisosFiscales({ metodo_pago: efectivo('metodo_pago'), forma_pago: efectivo('forma_pago'), uso_cfdi: efectivo('uso_cfdi'), regimen_fiscal: regimen, rfc: actuales.rfc ?? undefined })
   return (
     <div data-datos-fiscales={modificados.length ? 'modificados' : 'originales'} className="rounded-lg border border-slate-200 bg-slate-50/60 p-3 space-y-2">
       <div className="flex items-center justify-between gap-2">
@@ -39,7 +77,7 @@ export function DatosFiscalesForm({ actuales, value, onCambio, disabled, nota }:
         )}
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-        {CAMPOS.map(c => {
+        {campos.map(c => {
           const actual = actuales[c.k] ?? ''
           const val = efectivo(c.k)
           const conocido = c.opciones.some(o => o.v === val)
@@ -48,7 +86,7 @@ export function DatosFiscalesForm({ actuales, value, onCambio, disabled, nota }:
               <span className="flex items-center gap-1.5 text-[11px] text-slate-600">{c.label}
                 {v[c.k] !== undefined && <span className="rounded bg-amber-100 px-1 text-[10px] font-semibold text-amber-800">cambiado{actual ? ` (era ${actual})` : ''}</span>}
               </span>
-              <select name={c.k} className={cn(inputCls, 'w-full h-9 bg-white text-xs')} disabled={disabled} value={val} onChange={e => cambiar(c.k, e.target.value)}>
+              <select name={c.k} className={cn(inputCls, 'w-full h-9 bg-white text-xs')} disabled={disabled || c.fijo} value={val} onChange={e => cambiar(c.k, e.target.value)}>
                 {!val && <option value="">—</option>}
                 {val && !conocido && <option value={val}>{val}</option>}
                 {c.opciones.map(o => <option key={o.v} value={o.v}>{o.label}{o.v === actual ? ' (actual)' : ''}</option>)}
@@ -57,6 +95,7 @@ export function DatosFiscalesForm({ actuales, value, onCambio, disabled, nota }:
           )
         })}
       </div>
+      {generico && <p className="text-[11px] text-slate-500">RFC genérico ({actuales.rfc}): el régimen 616 y el uso S01 no se cambian.</p>}
       {avisos.length > 0 && <ul className="text-[11px] text-amber-800 list-disc pl-4">{avisos.map(a => <li key={a}>{a}</li>)}</ul>}
       <p className="text-[11px] text-slate-500">{nota ?? 'Los cambios solo aplican a este CFDI; no modifican la factura ni el cliente en Books.'}</p>
     </div>
