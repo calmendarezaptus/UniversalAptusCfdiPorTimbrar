@@ -9,12 +9,12 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { StatusModal, type StatusModalType } from '@/components/StatusModal'
 import { Archivos, AvisoProveedor, Encabezado, EstadoBadge, Mensajes, MonedaTc, NavCfdi, SelectorReceptor, urlEmitido } from '@/components/Comun'
-import { BarraAcciones, PanelAgrupado, PanelDivision } from '@/components/Fase3'
+import { BarraAcciones, BotonesVistaPrevia, PanelAgrupado, PanelDivision } from '@/components/Fase3'
 import { DatosFiscalesForm, fiscalesDeRespuesta as fiscalesDe, type FiscalesActuales } from '@/components/DatosFiscales'
 import { cn } from '@/lib/utils'
 import { gradientBtnCls, inputCls, useTheme } from '@/lib/ui'
 import {
-  abrirEnVentana, borradorPath, coincide, esProveedorAptus, esperarTrabajo, etiquetaParte, formatFecha, formatMoney, getArchivo, getPendientes, getProveedor, MAX_AGRUPAR_UI, COLS_PENDIENTES, prepararFactura, timbrarFactura,
+  borradorPath, coincide, esProveedorAptus, esperarTrabajo, etiquetaParte, formatFecha, formatMoney, getArchivo, getPendientes, getProveedor, MAX_AGRUPAR_UI, COLS_PENDIENTES, prepararFactura, timbrarFactura,
   type Cfdi, type OpcionesMoneda, type Pendiente, type Pendientes, type Preparado, type Proveedor,
 } from '@/lib/cfdi'
 
@@ -111,15 +111,6 @@ function App() {
   const detalleRef = useRef<HTMLDivElement>(null)
   const elegir = (f: Pendiente) => { setMarcadas([]); setSel(f.invoice_id); setTimeout(() => detalleRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50) }
 
-  const [borrador, setBorrador] = useState('')
-  const verBorrador = async () => {
-    if (!org || !sel) return
-    const win = window.open('', '_blank')
-    win?.document.write('<p style="font-family:sans-serif;color:#555;padding:24px">Generando la vista previa…</p>')
-    setBorrador('cargando')
-    try { abrirEnVentana(win, await getArchivo(org, borradorPath(sel, opts)), `Borrador-${prep.data?.invoice_number || sel}.pdf`); setBorrador('') }
-    catch (e) { win?.close(); setBorrador(e instanceof Error ? e.message : 'No se pudo generar la vista previa.') }
-  }
 
   // ── Timbrar ──
   const [timbrando, setTimbrando] = useState<{ activo: boolean; c: Cfdi | null }>({ activo: false, c: null })
@@ -323,12 +314,10 @@ function App() {
 
                   <BarraAcciones nota={!puedeTimbrar ? motivoSinTimbrar : null}
                     estado={timbrando.activo ? `Timbrando… puede tardar hasta 2 minutos; no cierres esta pantalla.${timbrando.c?.intentos ? ` (intento ${timbrando.c.intentos})` : ''}` : null}>
-                    {borrador && borrador !== 'cargando' ? <p role="alert" className="text-xs text-red-700 mr-auto">{borrador}</p>
-                      : <span className="mr-auto text-xs text-slate-600">{d.invoice_number} · <b className="tabular-nums">{formatMoney(d.totales?.cfdi?.total, d.moneda_cfdi ?? d.moneda)}</b></span>}
-                    <Button variant="outline" className="h-10 gap-1.5 border-slate-200" disabled={!d.puede_timbrar || borrador === 'cargando' || !puedeVistaPrevia || prep.loading || !!prep.error} onClick={() => void verBorrador()}
-                      title={!d.puede_timbrar ? 'Primero resuelve lo que impide timbrar' : !puedeVistaPrevia ? motivoSinTimbrar : 'PDF de cómo quedaría, sin timbrar'}>
-                      {borrador === 'cargando' ? <Loader2 className="w-4 h-4 animate-spin" /> : <ExternalLink className="w-4 h-4" />}Vista previa PDF
-                    </Button>
+                    <span className="mr-auto text-xs text-slate-600">{d.invoice_number} · <b className="tabular-nums">{formatMoney(d.totales?.cfdi?.total, d.moneda_cfdi ?? d.moneda)}</b></span>
+                    <BotonesVistaPrevia key={sel} disabled={!d.puede_timbrar || !puedeVistaPrevia || prep.loading || !!prep.error}
+                      title={!d.puede_timbrar ? 'Primero resuelve lo que impide timbrar' : !puedeVistaPrevia ? motivoSinTimbrar : undefined}
+                      obtener={f => getArchivo(org!, borradorPath(sel!, opts, f))} nombre={f => `Borrador-${d.invoice_number || sel}.${f}`} />
                     <Button className={cn('h-10 gap-1.5 border-0', gradientBtnCls)} disabled={!d.puede_timbrar || !puedeTimbrar || timbrando.activo || prep.loading || !!prep.error || resultado?.estado === 'vigente' || (!!d.requiere_confirmar_tipo_cambio && !confirmarTc)} onClick={() => void timbrar()}
                       title={!puedeTimbrar ? motivoSinTimbrar : !d.puede_timbrar ? 'Primero resuelve lo que impide timbrar' : undefined}>
                       {timbrando.activo ? <Loader2 className="w-4 h-4 animate-spin" /> : <Stamp className="w-4 h-4" />}Timbrar CFDI

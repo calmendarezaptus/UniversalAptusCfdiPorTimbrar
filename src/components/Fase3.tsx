@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
-import { ExternalLink, FileCheck2, Layers, Loader2, Minus, Plus, Split, Stamp } from 'lucide-react'
+import { ExternalLink, FileCheck2, FileCode2, Layers, Loader2, Minus, Plus, Split, Stamp } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Archivos, EstadoBadge, Mensajes, MonedaTc, SelectorReceptor, urlEmitido } from '@/components/Comun'
@@ -8,9 +8,9 @@ import { DatosFiscalesForm, fiscalesDeRespuesta, type FiscalesActuales } from '@
 import { cn } from '@/lib/utils'
 import { gradientBtnCls, inputCls, labelCls } from '@/lib/ui'
 import {
-  esperarTrabajo, etiquetaParte, formatMoney, idsDeTrabajo, MAX_PARTES_UI, nuevaSolicitud, partesPorConceptos, prepararAgrupado, prepararDivision, timbrarAgrupado,
+  abrirVistaPrevia, borradorAgrupado, borradorDivision, esperarTrabajo, etiquetaParte, formatMoney, idsDeTrabajo, MAX_PARTES_UI, nuevaSolicitud, partesPorConceptos, prepararAgrupado, prepararDivision, timbrarAgrupado,
   timbrarDivision, validarImportes,
-  type Agrupado, type Cfdi, type CuerpoDivision, type Division, type OpcionesMoneda, type ParteSolicitud, type Pendiente, type Preparado, type ReceptorId,
+  type Agrupado, type Cfdi, type CuerpoDivision, type FormatoBorrador, type Division, type OpcionesMoneda, type ParteSolicitud, type Pendiente, type Preparado, type ReceptorId,
 } from '@/lib/cfdi'
 
 const th = 'py-1.5 pr-3 font-medium text-[11px] text-slate-500 text-left'
@@ -37,6 +37,32 @@ export function BarraAcciones({ children, nota, estado }: { children: ReactNode;
       {nota && <p data-motivo-sin-timbrar className="mt-1 text-xs text-slate-500 text-right">{nota}</p>}
       {estado && <p role="status" className="mt-1 text-xs text-slate-600 text-right">{estado}</p>}
     </div>
+  )
+}
+
+// "Vista previa PDF" y "XML": el borrador sellado sin timbrar, en otra pestaña. Nunca timbra.
+export function BotonesVistaPrevia({ obtener, nombre, disabled, title }: {
+  obtener: (formato: FormatoBorrador) => Promise<Blob>; nombre: (formato: FormatoBorrador) => string; disabled?: boolean; title?: string
+}) {
+  const [cargando, setCargando] = useState<FormatoBorrador | null>(null)
+  const [error, setError] = useState('')
+  const ver = async (f: FormatoBorrador) => {
+    setCargando(f); setError('')
+    try { await abrirVistaPrevia(() => obtener(f), nombre(f)) }
+    catch (e) { setError(e instanceof Error ? e.message : 'No se pudo generar la vista previa.') }
+    finally { setCargando(null) }
+  }
+  const off = disabled || !!cargando
+  return (
+    <>
+      {error && <p role="alert" data-error-vista-previa className="text-xs text-red-700 sm:mr-auto sm:max-w-md">{error}</p>}
+      <Button variant="outline" className="h-10 gap-1.5 border-slate-200" disabled={off} onClick={() => void ver('pdf')} title={title ?? 'PDF de cómo quedaría, sin timbrar'}>
+        {cargando === 'pdf' ? <Loader2 className="w-4 h-4 animate-spin" /> : <ExternalLink className="w-4 h-4" />}Vista previa PDF
+      </Button>
+      <Button variant="outline" className="h-10 gap-1.5 border-slate-200" disabled={off} onClick={() => void ver('xml')} title={title ?? 'XML de cómo quedaría, sin timbrar (sin sello del SAT)'}>
+        {cargando === 'xml' ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileCode2 className="w-4 h-4" />}Vista previa XML
+      </Button>
+    </>
   )
 }
 
@@ -115,6 +141,7 @@ export function PanelDivision({ org, invoiceId, d, tipo, opts, setOpts, fiscales
   const imp = validarImportes(importes, saldo)
   const conc = partesPorConceptos(asig, n)
   const errorEdicion = tipo === 'importe' ? imp.error : porConcepto ? (lineas.length ? null : 'La factura no tiene conceptos por timbrar.') : conc.error
+  const [parteVer, setParteVer] = useState(1) // qué parte se ve en la vista previa PDF/XML
   const cuerpo = (): CuerpoDivision => {
     if (tipo === 'conceptos' && porConcepto) return { agrupar: 'concepto' }
     const rec = (i: number) => (receptores[i] !== undefined ? { receptor_id: receptores[i] as ReceptorId } : {})
@@ -247,6 +274,14 @@ export function PanelDivision({ org, invoiceId, d, tipo, opts, setOpts, fiscales
         <Button variant="outline" className="h-10 gap-1.5 border-slate-200" disabled={!!errorEdicion || previa.loading || timbrando} onClick={() => void armar()} title={errorEdicion || undefined}>
           {previa.loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Split className="w-4 h-4" />}{p ? 'Actualizar vista previa' : 'Armar vista previa'}
         </Button>
+        {p && p.partes.length > 1 && (
+          <select aria-label="Parte para la vista previa" className={cn(inputCls, 'h-10 px-2 border text-xs w-auto')} value={Math.min(parteVer, p.partes.length)} onChange={e => setParteVer(Number(e.target.value))}>
+            {p.partes.map(x => <option key={x.parte} value={x.parte}>Parte {x.parte} de {x.partes}</option>)}
+          </select>
+        )}
+        <BotonesVistaPrevia disabled={!p?.puede_timbrar || previa.loading || timbrando} title={!p ? 'Primero arma la vista previa' : !p.puede_timbrar ? 'Primero resuelve lo que impide timbrar' : undefined}
+          obtener={f => borradorDivision(org, invoiceId, cuerpo(), opts, Math.min(parteVer, p?.partes.length ?? 1), f)}
+          nombre={f => `Borrador-${d.invoice_number ?? invoiceId}-parte${Math.min(parteVer, p?.partes.length ?? 1)}.${f}`} />
         <Button className={cn('h-10 gap-1.5 border-0', gradientBtnCls)} disabled={!p?.puede_timbrar || !puedeTimbrar || timbrando || previa.loading || (!!p?.requiere_confirmar_tipo_cambio && !confirmarTc)} onClick={() => void timbrar()}
           title={!puedeTimbrar ? motivoSinTimbrar : !p ? 'Primero arma la vista previa' : !p.puede_timbrar ? 'Primero resuelve lo que impide timbrar' : undefined}>
           {timbrando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Stamp className="w-4 h-4" />}{p ? `Timbrar ${p.partes.length} CFDI` : 'Timbrar CFDI'}
@@ -369,6 +404,8 @@ export function PanelAgrupado({ org, facturas, puedeTimbrar, motivoSinTimbrar = 
         <Button variant="outline" className="h-10 gap-1.5 border-slate-200" disabled={previa.loading || timbrando || clientes.size > 1} onClick={() => void armar()}>
           {previa.loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Layers className="w-4 h-4" />}{p ? 'Actualizar vista previa' : 'Armar vista previa'}
         </Button>
+        <BotonesVistaPrevia disabled={!p?.puede_timbrar || previa.loading || timbrando || clientes.size > 1} title={!p ? 'Primero arma la vista previa' : !p.puede_timbrar ? 'Primero resuelve lo que impide timbrar' : undefined}
+          obtener={f => borradorAgrupado(org, ids, consolidar, opts, f)} nombre={f => `Borrador-agrupado-${p?.folio ?? facturas.length + '-facturas'}.${f}`} />
         <Button className={cn('h-10 gap-1.5 border-0', gradientBtnCls)} disabled={!p?.puede_timbrar || !puedeTimbrar || timbrando || previa.loading || (!!p?.requiere_confirmar_tipo_cambio && !confirmarTc)} onClick={() => void timbrar()}
           title={!puedeTimbrar ? motivoSinTimbrar : !p ? 'Primero arma la vista previa' : !p.puede_timbrar ? 'Primero resuelve lo que impide timbrar' : undefined}>
           {timbrando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Stamp className="w-4 h-4" />}Timbrar CFDI agrupado
