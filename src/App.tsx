@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { StatusModal, type StatusModalType } from '@/components/StatusModal'
 import { Archivos, AvisoProveedor, Encabezado, EstadoBadge, Mensajes, MonedaTc, NavCfdi, SelectorReceptor, urlEmitido } from '@/components/Comun'
-import { PanelAgrupado, PanelDivision } from '@/components/Fase3'
+import { BarraAcciones, PanelAgrupado, PanelDivision } from '@/components/Fase3'
 import { DatosFiscalesForm, fiscalesDeRespuesta as fiscalesDe, type FiscalesActuales } from '@/components/DatosFiscales'
 import { cn } from '@/lib/utils'
 import { gradientBtnCls, inputCls, useTheme } from '@/lib/ui'
@@ -153,7 +153,7 @@ function App() {
   return (
     <div className="min-h-screen bg-slate-50/50 p-2 sm:p-4 lg:p-8 print:p-0 flex justify-center items-start font-sans w-full">
       <Toaster position="top-center" richColors />
-      <Card className="w-full bg-gradient-to-b from-[#F3F9FD] to-white border border-slate-200 rounded-[20px] overflow-hidden p-3 sm:p-5 lg:p-8 print:p-0 print:border-0 print:shadow-none print:rounded-none print:bg-none print:bg-white relative animate__animated animate__fadeIn animate__faster">
+      <Card className="w-full bg-gradient-to-b from-[#F3F9FD] to-white border border-slate-200 rounded-[20px] overflow-clip p-3 sm:p-5 lg:p-8 print:p-0 print:border-0 print:shadow-none print:rounded-none print:bg-none print:bg-white relative animate__animated animate__fadeIn animate__faster">
         <div className="absolute top-0 left-0 right-0 h-15 bg-gradient-to-b from-theme-light to-transparent pointer-events-none z-0 print:hidden"></div>
         <Encabezado icon={Stamp} titulo="CFDI por timbrar" subtitulo="Facturas de Books que deberían tener CFDI: revisa la vista previa y timbra" theme={theme} setTheme={setTheme}
           acciones={<Button variant="outline" onClick={() => void load()} disabled={loading} className="flex-1 lg:flex-none h-11 px-4 rounded-lg border-slate-200 text-slate-700 gap-2"><RefreshCw className={cn('w-4 h-4', loading && 'animate-spin')} />Actualizar</Button>} />
@@ -193,6 +193,7 @@ function App() {
                 {marcadas.length > 0 && (
                   <div className="flex flex-wrap items-center gap-2 mb-2 text-xs rounded-lg border border-theme-light bg-theme-light/40 p-2 print:hidden">
                     <Layers className="w-3.5 h-3.5 text-theme-text" />{marcadas.length} marcada(s){marcadas.length < 2 ? ': marca otra para agrupar' : ''}
+                    {marcadas.length >= 2 && <button type="button" className="font-semibold underline text-theme-text" onClick={() => detalleRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>Ir al CFDI agrupado</button>}
                     <button type="button" className="ml-auto underline text-slate-600" onClick={() => setMarcadas([])}>Quitar marcas</button>
                   </div>
                 )}
@@ -320,8 +321,10 @@ function App() {
                     )}
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-3">
-                    {borrador && borrador !== 'cargando' && <p role="alert" className="text-xs text-red-700 mr-auto">{borrador}</p>}
+                  <BarraAcciones nota={!puedeTimbrar ? motivoSinTimbrar : null}
+                    estado={timbrando.activo ? `Timbrando… puede tardar hasta 2 minutos; no cierres esta pantalla.${timbrando.c?.intentos ? ` (intento ${timbrando.c.intentos})` : ''}` : null}>
+                    {borrador && borrador !== 'cargando' ? <p role="alert" className="text-xs text-red-700 mr-auto">{borrador}</p>
+                      : <span className="mr-auto text-xs text-slate-600">{d.invoice_number} · <b className="tabular-nums">{formatMoney(d.totales?.cfdi?.total, d.moneda_cfdi ?? d.moneda)}</b></span>}
                     <Button variant="outline" className="h-10 gap-1.5 border-slate-200" disabled={!d.puede_timbrar || borrador === 'cargando' || !puedeVistaPrevia || prep.loading || !!prep.error} onClick={() => void verBorrador()}
                       title={!d.puede_timbrar ? 'Primero resuelve lo que impide timbrar' : !puedeVistaPrevia ? motivoSinTimbrar : 'PDF de cómo quedaría, sin timbrar'}>
                       {borrador === 'cargando' ? <Loader2 className="w-4 h-4 animate-spin" /> : <ExternalLink className="w-4 h-4" />}Vista previa PDF
@@ -330,9 +333,7 @@ function App() {
                       title={!puedeTimbrar ? motivoSinTimbrar : !d.puede_timbrar ? 'Primero resuelve lo que impide timbrar' : undefined}>
                       {timbrando.activo ? <Loader2 className="w-4 h-4 animate-spin" /> : <Stamp className="w-4 h-4" />}Timbrar CFDI
                     </Button>
-                  </div>
-                  {!puedeTimbrar && <p data-motivo-sin-timbrar className="text-xs text-slate-500 text-right">{motivoSinTimbrar}</p>}
-                  {timbrando.activo && <p role="status" className="text-xs text-slate-600 text-right">Timbrando… puede tardar hasta 2 minutos; no cierres esta pantalla.{timbrando.c?.intentos ? ` (intento ${timbrando.c.intentos})` : ''}</p>}
+                  </BarraAcciones>
                   </>)}
                 </div>
               )}

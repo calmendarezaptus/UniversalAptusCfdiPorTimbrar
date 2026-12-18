@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { ExternalLink, FileCheck2, Layers, Loader2, Minus, Plus, Split, Stamp } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -26,6 +26,18 @@ async function seguir(org: string, ids: number[], onTick: (c: Cfdi[]) => void, a
   else if (res.some(c => c.estado === 'timbrando')) avisar('Sigue timbrando', 'El servicio sigue trabajando. Revisa en unos minutos en "CFDI emitidos"; no lo vuelvas a timbrar.', 'warning')
   else avisar(vigentes ? 'Se timbraron algunos' : 'No se timbró', res.filter(c => c.estado === 'error').map(c => `${c.folio ?? c.id}: ${c.error || 'error'}`).join('\n') || 'El servicio no pudo timbrar.')
   return res
+}
+
+// Barra de acciones fija al pie de la pantalla: Vista previa y Timbrar siempre a la vista, por largo que sea el detalle.
+// (La tarjeta de la pantalla usa overflow-clip, no overflow-hidden, para que "sticky" funcione contra la ventana.)
+export function BarraAcciones({ children, nota, estado }: { children: ReactNode; nota?: ReactNode; estado?: ReactNode }) {
+  return (
+    <div data-barra-acciones className="sticky bottom-0 z-20 -mx-3 sm:-mx-4 -mb-3 sm:-mb-4 mt-3 px-3 sm:px-4 py-2.5 bg-white/95 backdrop-blur border-t border-slate-200 rounded-b-xl shadow-[0_-6px_16px_-8px_rgba(15,23,42,0.18)] print:hidden">
+      <div className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1.5 [&>button]:flex-1 sm:[&>button]:flex-none [&>button]:px-3 [&>span]:w-full sm:[&>span]:w-auto [&>p]:w-full sm:[&>p]:w-auto">{children}</div>
+      {nota && <p data-motivo-sin-timbrar className="mt-1 text-xs text-slate-500 text-right">{nota}</p>}
+      {estado && <p role="status" className="mt-1 text-xs text-slate-600 text-right">{estado}</p>}
+    </div>
+  )
 }
 
 export function ResultadoCfdis({ org, cfdis }: { org: string; cfdis: Cfdi[] }) {
@@ -205,11 +217,6 @@ export function PanelDivision({ org, invoiceId, d, tipo, opts, setOpts, fiscales
       {tipo === 'importe' && !imp.error && <p className="text-xs text-slate-600">Suman <b className="tabular-nums">{formatMoney(imp.total, monedaFactura)}</b>; quedará por timbrar <b className="tabular-nums">{formatMoney(imp.queda, monedaFactura)}</b>.</p>}
       {errorEdicion && <p role="alert" className="text-xs text-red-700">{errorEdicion}</p>}
 
-      <div className="flex justify-end">
-        <Button variant="outline" className="h-10 gap-1.5 border-slate-200" disabled={!!errorEdicion || previa.loading || timbrando} onClick={() => void armar()}>
-          {previa.loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Split className="w-4 h-4" />}Armar vista previa
-        </Button>
-      </div>
       {previa.error && <p role="alert" className="text-sm text-red-700">{previa.error}</p>}
 
       {p && (
@@ -231,17 +238,20 @@ export function PanelDivision({ org, invoiceId, d, tipo, opts, setOpts, fiscales
             ))}
           </div>
           <p className="text-xs text-slate-600 text-right">Total de las partes <b className="tabular-nums">{formatMoney(p.total_partes, p.moneda_factura)}</b> · queda por timbrar <b className="tabular-nums">{formatMoney(p.saldo_despues, p.moneda_factura)}</b></p>
-          <div className="flex justify-end">
-            <Button className={cn('h-10 gap-1.5 border-0', gradientBtnCls)} disabled={!p.puede_timbrar || !puedeTimbrar || timbrando || (!!p.requiere_confirmar_tipo_cambio && !confirmarTc)} onClick={() => void timbrar()}
-              title={!puedeTimbrar ? motivoSinTimbrar : undefined}>
-              {timbrando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Stamp className="w-4 h-4" />}Timbrar {p.partes.length} CFDI
-            </Button>
-          </div>
         </div>
       )}
-      {p && !puedeTimbrar && motivoSinTimbrar && <p data-motivo-sin-timbrar className="text-xs text-slate-500 text-right">{motivoSinTimbrar}</p>}
-      {timbrando && <p role="status" className="text-xs text-slate-600 text-right">Timbrando… puede tardar hasta 2 minutos; no cierres esta pantalla.</p>}
       <ResultadoCfdis org={org} cfdis={resultado} />
+      <BarraAcciones nota={!puedeTimbrar ? motivoSinTimbrar : !p && !previa.loading ? 'Arma la vista previa para poder timbrar.' : null}
+        estado={timbrando ? 'Timbrando… puede tardar hasta 2 minutos; no cierres esta pantalla.' : null}>
+        {p && <span className="mr-auto text-xs text-slate-600">{p.partes.length} CFDI · <b className="tabular-nums">{formatMoney(p.total_partes, p.moneda_factura)}</b></span>}
+        <Button variant="outline" className="h-10 gap-1.5 border-slate-200" disabled={!!errorEdicion || previa.loading || timbrando} onClick={() => void armar()} title={errorEdicion || undefined}>
+          {previa.loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Split className="w-4 h-4" />}{p ? 'Actualizar vista previa' : 'Armar vista previa'}
+        </Button>
+        <Button className={cn('h-10 gap-1.5 border-0', gradientBtnCls)} disabled={!p?.puede_timbrar || !puedeTimbrar || timbrando || previa.loading || (!!p?.requiere_confirmar_tipo_cambio && !confirmarTc)} onClick={() => void timbrar()}
+          title={!puedeTimbrar ? motivoSinTimbrar : !p ? 'Primero arma la vista previa' : !p.puede_timbrar ? 'Primero resuelve lo que impide timbrar' : undefined}>
+          {timbrando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Stamp className="w-4 h-4" />}{p ? `Timbrar ${p.partes.length} CFDI` : 'Timbrar CFDI'}
+        </Button>
+      </BarraAcciones>
     </div>
   )
 }
@@ -320,14 +330,11 @@ export function PanelAgrupado({ org, facturas, puedeTimbrar, motivoSinTimbrar = 
       <MonedaTc monedaFactura={facturas[0]?.moneda} info={p?.tipo_cambio_info} opciones={opts} conMoneda onCambio={o => setOpts(o)} disabled={previa.loading || timbrando} />
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="space-y-1"><span className={cn(labelCls, 'block')}>Conceptos del CFDI</span>
-          <div role="radiogroup" aria-label="Conceptos del CFDI" className="flex gap-1 bg-slate-50 p-1 rounded-lg border border-slate-200">
+          <div role="radiogroup" aria-label="Conceptos del CFDI" className="flex flex-wrap gap-1 bg-slate-50 p-1 rounded-lg border border-slate-200">
             <button type="button" role="radio" aria-checked={!consolidar} className={seg(!consolidar)} onClick={() => setConsolidar(false)}>Detallado (una línea por concepto de cada factura)</button>
             <button type="button" role="radio" aria-checked={consolidar} className={seg(consolidar)} onClick={() => setConsolidar(true)}>Consolidado (un concepto por tipo)</button>
           </div>
         </div>
-        <Button variant="outline" className="h-10 gap-1.5 border-slate-200" disabled={previa.loading || timbrando || clientes.size > 1} onClick={() => void armar()}>
-          {previa.loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Layers className="w-4 h-4" />}Armar vista previa
-        </Button>
       </div>
       {previa.error && <p role="alert" className="text-sm text-red-700">{previa.error}</p>}
 
@@ -354,16 +361,19 @@ export function PanelAgrupado({ org, facturas, puedeTimbrar, motivoSinTimbrar = 
           </dl>
           {p.facturas.some(f => f.bloqueantes.length) && <p className="text-[11px] text-slate-500">Las facturas con problemas están marcadas en los mensajes de arriba.</p>}
           {!!p.referencias?.length && <p className="text-[10px] text-slate-500">PDF: {p.referencias.join(' · ')}</p>}
-          <div className="flex justify-end">
-            <Button className={cn('h-10 gap-1.5 border-0', gradientBtnCls)} disabled={!p.puede_timbrar || !puedeTimbrar || timbrando || (!!p.requiere_confirmar_tipo_cambio && !confirmarTc)} onClick={() => void timbrar()}
-              title={!puedeTimbrar ? motivoSinTimbrar : undefined}>
-              {timbrando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Stamp className="w-4 h-4" />}Timbrar CFDI agrupado
-            </Button>
-          </div>
         </div>
       )}
-      {p && !puedeTimbrar && motivoSinTimbrar && <p data-motivo-sin-timbrar className="text-xs text-slate-500 text-right">{motivoSinTimbrar}</p>}
-      {timbrando && <p role="status" className="text-xs text-slate-600 text-right">Timbrando… puede tardar hasta 2 minutos; no cierres esta pantalla.</p>}
+      <BarraAcciones nota={!puedeTimbrar ? motivoSinTimbrar : clientes.size > 1 ? 'Solo se agrupan facturas del mismo cliente.' : !p && !previa.loading ? 'Arma la vista previa para poder timbrar.' : null}
+        estado={timbrando ? 'Timbrando… puede tardar hasta 2 minutos; no cierres esta pantalla.' : null}>
+        <span className="mr-auto text-xs text-slate-600">{facturas.length} facturas{p ? <> · <b className="tabular-nums">{formatMoney(p.totales.cfdi.total, p.moneda_cfdi)}</b></> : null}</span>
+        <Button variant="outline" className="h-10 gap-1.5 border-slate-200" disabled={previa.loading || timbrando || clientes.size > 1} onClick={() => void armar()}>
+          {previa.loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Layers className="w-4 h-4" />}{p ? 'Actualizar vista previa' : 'Armar vista previa'}
+        </Button>
+        <Button className={cn('h-10 gap-1.5 border-0', gradientBtnCls)} disabled={!p?.puede_timbrar || !puedeTimbrar || timbrando || previa.loading || (!!p?.requiere_confirmar_tipo_cambio && !confirmarTc)} onClick={() => void timbrar()}
+          title={!puedeTimbrar ? motivoSinTimbrar : !p ? 'Primero arma la vista previa' : !p.puede_timbrar ? 'Primero resuelve lo que impide timbrar' : undefined}>
+          {timbrando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Stamp className="w-4 h-4" />}Timbrar CFDI agrupado
+        </Button>
+      </BarraAcciones>
       <ResultadoCfdis org={org} cfdis={resultado} />
     </div>
   )
