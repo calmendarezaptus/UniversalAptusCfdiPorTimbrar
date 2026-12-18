@@ -15,7 +15,7 @@ import { cn } from '@/lib/utils'
 import { gradientBtnCls, inputCls, useTheme } from '@/lib/ui'
 import {
   borradorPath, coincide, esProveedorAptus, esperarTrabajo, etiquetaParte, formatFecha, formatMoney, getArchivo, getPendientes, getProveedor, MAX_AGRUPAR_UI, COLS_PENDIENTES, prepararFactura, timbrarFactura,
-  type Cfdi, type OpcionesMoneda, type Pendiente, type Pendientes, type Preparado, type Proveedor,
+  type Cfdi, type OpcionesMoneda, type Pendiente, type Pendientes, type Preparado, type Proveedor, timbraEnPantallas
 } from '@/lib/cfdi'
 
 type Modal = { isOpen: boolean; type: StatusModalType; title: string; message: string }
@@ -45,7 +45,7 @@ function motivoNoTimbra(p: Proveedor | null, error: string): string {
   if (!esProveedorAptus(p)) return 'Esta organización no timbra con Aptus.'
   if (!p.activo) return 'El proveedor de CFDI no está activo.'
   if (p.api?.configurada === false) return 'Falta configurar la API de facturación.'
-  if (p.proveedor === 'hibrido') return 'Con el proveedor híbrido el timbrado desde esta pantalla aún no está habilitado; la vista previa sí.'
+  if (p.proveedor === 'hibrido' && !timbraEnPantallas(p)) return 'Con el proveedor híbrido el timbrado desde esta pantalla aún no está habilitado; la vista previa sí.'
   return 'No se puede timbrar desde esta pantalla.'
 }
 
@@ -57,9 +57,9 @@ function App() {
 
   const [prov, setProv] = useState<{ p: Proveedor | null; error: string }>({ p: null, error: '' })
   useEffect(() => { if (org) getProveedor(org).then(p => setProv({ p, error: '' })).catch(e => setProv({ p: null, error: e instanceof Error ? e.message : 'No se pudo consultar el proveedor de CFDI.' })) }, [org])
-  // La vista previa (borrador sin timbrar) funciona con aptus e híbrido; timbrar, por ahora, solo con aptus.
+  // La vista previa (borrador sin timbrar) funciona con aptus e híbrido; timbrar, con aptus o con híbrido si su interruptor lo permite.
   const puedeVistaPrevia = esProveedorAptus(prov.p) && !!prov.p?.activo && prov.p?.api?.configurada !== false
-  const puedeTimbrar = puedeVistaPrevia && prov.p?.proveedor === 'aptus'
+  const puedeTimbrar = puedeVistaPrevia && timbraEnPantallas(prov.p)
   const motivoSinTimbrar = puedeTimbrar ? '' : motivoNoTimbra(prov.p, prov.error)
 
   // ── Lista ──
