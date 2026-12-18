@@ -86,11 +86,12 @@ export function DatosFiscalesForm({ org, actuales, vigentes, value, onCambio, di
   // Régimen y uso fijos (616/S01) con extranjero o público en general; sin tipo, con RFC genérico.
   const fijos = conTipo ? tipo !== 'nacional' : GENERICOS.includes(rfcEf)
   const tipoPersona = persona(rfcEf)
-  const regimenes = REGIMENES.filter(o => {
-    const r = cat?.regimenes?.find(x => x.clave === o.v)
-    if (cat?.regimenes && !r) return false
-    return !r || !tipoPersona || r.persona === 'ambas' || r.persona === tipoPersona
-  })
+  // Lista completa del catálogo c_RegimenFiscal (el local más los que el servidor tenga de más). Los que no son del tipo
+  // de persona del RFC se marcan, pero no se esconden: el usuario decide y el servidor lo valida en la vista previa.
+  const deCatalogo = (clave: string) => cat?.regimenes?.find(x => x.clave === clave)
+  const noAplica = (clave?: string) => { const r = clave ? deCatalogo(clave) : undefined; return !!r && !!tipoPersona && r.persona !== 'ambas' && r.persona !== tipoPersona ? r.persona : null }
+  const regimenes = [...REGIMENES, ...(cat?.regimenes ?? []).filter(r => !REGIMENES.some(o => o.v === r.clave)).map(r => ({ v: r.clave, label: r.clave }))]
+    .map(o => { const solo = noAplica(o.v); return solo ? { ...o, label: `${o.label} (personas ${solo === 'moral' ? 'morales' : 'físicas'})` } : o })
   const regimen = efectivo('regimen_fiscal')
   const usos = USOS_CFDI.filter(o => {
     const u = cat?.usos_cfdi?.find(x => x.clave === o.v)
