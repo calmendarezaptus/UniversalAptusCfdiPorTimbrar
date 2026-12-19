@@ -10,10 +10,10 @@ import { Input } from '@/components/ui/input'
 import { StatusModal, type StatusModalType } from '@/components/StatusModal'
 import { Archivos, AvisoProveedor, Encabezado, EstadoBadge, Mensajes, MonedaTc, NavCfdi, SelectorReceptor, urlEmitido } from '@/components/Comun'
 import { BarraAcciones, BotonesVistaPrevia, PanelAgrupado, PanelDivision } from '@/components/Fase3'
-import { DatosFiscalesForm, fiscalesDeRespuesta as fiscalesDe, type FiscalesActuales } from '@/components/DatosFiscales'
+import { DatosFiscalesForm, fiscalesDeRespuesta as fiscalesDe, ProveedorFiscal, type FiscalesActuales } from '@/components/DatosFiscales'
 import { cn } from '@/lib/utils'
 import { gradientBtnCls, inputCls, useTheme } from '@/lib/ui'
-import { avisoAmbiente, esProduccion,
+import { tieneCapacidad, avisoAmbiente, esProduccion,
   borradorPath, coincide, esProveedorAptus, esperarTrabajo, etiquetaParte, formatFecha, formatMoney, getArchivo, getPendientes, getProveedor, MAX_AGRUPAR_UI, COLS_PENDIENTES, prepararFactura, timbrarFactura,
   type Cfdi, type OpcionesMoneda, type Pendiente, type Pendientes, type Preparado, type Proveedor, timbraEnPantallas
 } from '@/lib/cfdi'
@@ -46,6 +46,8 @@ function motivoNoTimbra(p: Proveedor | null, error: string): string {
   if (!p.activo) return 'El proveedor de CFDI no está activo.'
   if (p.api?.configurada === false) return 'Falta configurar la API de facturación.'
   if (p.proveedor === 'hibrido' && !timbraEnPantallas(p)) return 'Con el proveedor híbrido el timbrado desde esta pantalla aún no está habilitado; la vista previa sí.'
+  if (!tieneCapacidad(p, 'vista_previa')) return 'El servidor de esta instancia no arma vistas previas desde las pantallas.'
+  if (!tieneCapacidad(p, 'timbrar')) return 'El servidor de esta instancia no timbra desde las pantallas.'
   return 'No se puede timbrar desde esta pantalla.'
 }
 
@@ -58,8 +60,10 @@ function App() {
   const [prov, setProv] = useState<{ p: Proveedor | null; error: string }>({ p: null, error: '' })
   useEffect(() => { if (org) getProveedor(org).then(p => setProv({ p, error: '' })).catch(e => setProv({ p: null, error: e instanceof Error ? e.message : 'No se pudo consultar el proveedor de CFDI.' })) }, [org])
   // La vista previa (borrador sin timbrar) funciona con aptus e híbrido; timbrar, con aptus o con híbrido si su interruptor lo permite.
-  const puedeVistaPrevia = esProveedorAptus(prov.p) && !!prov.p?.activo && prov.p?.api?.configurada !== false
-  const puedeTimbrar = puedeVistaPrevia && timbraEnPantallas(prov.p)
+  const puedeVistaPrevia = esProveedorAptus(prov.p) && !!prov.p?.activo && prov.p?.api?.configurada !== false && tieneCapacidad(prov.p, 'vista_previa')
+  const puedeTimbrar = puedeVistaPrevia && timbraEnPantallas(prov.p) && tieneCapacidad(prov.p, 'timbrar')
+  const puedeDividir = tieneCapacidad(prov.p, 'dividir')
+  const puedeAgrupar = tieneCapacidad(prov.p, 'agrupar')
   const motivoSinTimbrar = puedeTimbrar ? '' : motivoNoTimbra(prov.p, prov.error)
 
   // ── Lista ──
@@ -79,7 +83,7 @@ function App() {
   const [marcadas, setMarcadas] = useState<string[]>([])
   const agrupadas = useMemo(() => marcadas.map(id => lista?.facturas.find(f => f.invoice_id === id)).filter((f): f is Pendiente => !!f), [marcadas, lista])
   const marcar = (id: string) => setMarcadas(m => m.includes(id) ? m.filter(x => x !== id) : m.length >= MAX_AGRUPAR_UI ? m : [...m, id])
-  const agrupando = agrupadas.length >= 2
+  const agrupando = puedeAgrupar && agrupadas.length >= 2
   const avisar = (title: string, message: string, type: StatusModalType = 'error') => setModal({ isOpen: true, type, title, message })
 
   // ── Detalle (vista previa sin timbrar) ──
@@ -142,6 +146,7 @@ function App() {
 
   const d = prep.data
   return (
+    <ProveedorFiscal.Provider value={prov.p}>
     <div className="min-h-screen bg-slate-50/50 p-2 sm:p-4 lg:p-8 print:p-0 flex justify-center items-start font-sans w-full">
       <Toaster position="top-center" richColors />
       <Card className="w-full bg-gradient-to-b from-[#F3F9FD] to-white border border-slate-200 rounded-[20px] overflow-clip p-3 sm:p-5 lg:p-8 print:p-0 print:border-0 print:shadow-none print:rounded-none print:bg-none print:bg-white relative animate__animated animate__fadeIn animate__faster">
@@ -190,12 +195,12 @@ function App() {
                 )}
                 <div className="overflow-x-auto max-h-[640px] overflow-y-auto">
                   <table className="w-full min-w-[560px] text-xs">
-                    <thead className="sticky top-0 bg-white"><tr className="border-b border-slate-200"><th className={cn(th, 'w-6 print:hidden')}><span className="sr-only">Agrupar</span></th><th className={th}>Factura</th><th className={th}>Cliente</th><th className={cn(th, 'text-right')}>Total</th><th className={th}>Por qué está aquí</th></tr></thead>
+                    <thead className="sticky top-0 bg-white"><tr className="border-b border-slate-200">{puedeAgrupar && <th className={cn(th, 'w-6 print:hidden')}><span className="sr-only">Agrupar</span></th>}<th className={th}>Factura</th><th className={th}>Cliente</th><th className={cn(th, 'text-right')}>Total</th><th className={th}>Por qué está aquí</th></tr></thead>
                     <tbody className="divide-y divide-slate-100">
                       {filas.map(f => (
                         <tr key={f.invoice_id} onClick={() => elegir(f)} className={cn('cursor-pointer align-top hover:bg-theme-light/50', (agrupando ? marcadas.includes(f.invoice_id) : sel === f.invoice_id) && 'bg-theme-light')}>
-                          <td className="py-2 pr-1 print:hidden" onClick={e => e.stopPropagation()}><input type="checkbox" aria-label={`Agrupar ${f.invoice_number}`} checked={marcadas.includes(f.invoice_id)} onChange={() => marcar(f.invoice_id)}
-                            disabled={!marcadas.includes(f.invoice_id) && (marcadas.length >= MAX_AGRUPAR_UI || f.estado === 'timbrando')} /></td>
+                          {puedeAgrupar && <td className="py-2 pr-1 print:hidden" onClick={e => e.stopPropagation()}><input type="checkbox" aria-label={`Agrupar ${f.invoice_number}`} checked={marcadas.includes(f.invoice_id)} onChange={() => marcar(f.invoice_id)}
+                            disabled={!marcadas.includes(f.invoice_id) && (marcadas.length >= MAX_AGRUPAR_UI || f.estado === 'timbrando')} /></td>}
                           <td className="py-2 pr-3 whitespace-nowrap"><button type="button" className="font-semibold text-slate-800 hover:underline" onClick={e => { e.stopPropagation(); elegir(f) }}>{f.invoice_number}</button>
                             <span className="block text-[10px] text-slate-500">{formatFecha(f.fecha)}{f.prebill_id ? ` · Prebill #${f.prebill_id}` : ''}</span></td>
                           <td className="py-2 pr-3">{f.cliente_nombre}</td>
@@ -235,7 +240,7 @@ function App() {
                   </div>
 
                   <div role="tablist" aria-label="Cómo timbrar" className="flex flex-wrap gap-1 bg-slate-50 p-1 rounded-lg border border-slate-200 w-max max-w-full">
-                    {([['completa', 'Un CFDI'], ['conceptos', 'Dividir por conceptos'], ['importe', 'Dividir por importe']] as [ModoPanel, string][]).map(([m, l]) => (
+                    {([['completa', 'Un CFDI'], ['conceptos', 'Dividir por conceptos'], ['importe', 'Dividir por importe']] as [ModoPanel, string][]).filter(([m]) => m === 'completa' || puedeDividir).map(([m, l]) => (
                       <button key={m} type="button" role="tab" aria-selected={modoPanel === m} disabled={m === 'completa' && parcial}
                         className={cn('px-3 h-8 text-xs font-semibold rounded-md border whitespace-nowrap disabled:opacity-40', modoPanel === m ? 'bg-white text-theme-text shadow-sm border-slate-200' : 'text-slate-500 border-transparent hover:bg-theme-light')}
                         onClick={() => setModoPanel(m)}>{l}</button>
@@ -332,6 +337,7 @@ function App() {
       </Card>
       <StatusModal isOpen={modal.isOpen} onClose={!org ? undefined : () => setModal(m => ({ ...m, isOpen: false }))} type={modal.type} title={modal.title} message={modal.message} />
     </div>
+    </ProveedorFiscal.Provider>
   )
 }
 

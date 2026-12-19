@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useState, type ComponentProps } from 'react'
 import { RotateCcw } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { inputCls, labelCls } from '@/lib/ui'
-import { CAMPOS_FISCALES, getCatalogosFiscales, type CatalogosFiscales, type DatosFiscales, type DatosFiscalesResp, type TipoReceptor } from '@/lib/cfdi'
+import { CAMPOS_FISCALES, getCatalogosFiscales, tieneCapacidad, type CatalogosFiscales, type Proveedor, type DatosFiscales, type DatosFiscalesResp, type TipoReceptor } from '@/lib/cfdi'
 import { avisosFiscales, FORMAS_PAGO, METODOS_PAGO, REGIMENES, TIPOS_RECEPTOR, USOS_CFDI, type Opcion } from '@/lib/sat'
 
 type Campo = typeof CAMPOS_FISCALES[number]
@@ -21,14 +21,15 @@ export const fiscalesDeRespuesta = (r: { datos_fiscales?: DatosFiscalesResp | nu
 
 // Catálogos del servidor, una vez por organización (si fallan, se usan las listas completas).
 const cache = new Map<string, Promise<CatalogosFiscales | null>>()
-function useCatalogos(org: string) {
+function useCatalogos(org: string, activo = true) {
   const [c, setC] = useState<CatalogosFiscales | null>(null)
   useEffect(() => {
+    if (!activo) { setC(null); return }
     let vivo = true
     if (!cache.has(org)) cache.set(org, getCatalogosFiscales(org).catch(() => { cache.delete(org); return null }))
     void cache.get(org)!.then(x => { if (vivo) setC(x) })
     return () => { vivo = false }
-  }, [org])
+  }, [org, activo])
   return c
 }
 
@@ -62,10 +63,18 @@ function Texto({ k, valor, onAplicar, disabled }: { k: Campo; valor: string; onA
 // Datos fiscales editables al timbrar. `actuales`: los de la vista previa sin cambios (para "era" y
 // Restablecer); `vigentes`: los de la última vista previa (con lo que el servidor deduce, p. ej. el régimen
 // al poner un RFC). Solo se mandan los campos que el usuario cambió.
-export function DatosFiscalesForm({ org, actuales, vigentes, value, onCambio, disabled, nota }: {
+// Proveedor de la instancia (lo pone App): decide si el servidor acepta datos fiscales editables y si tiene catálogos.
+export const ProveedorFiscal = createContext<Proveedor | null>(null)
+export function DatosFiscalesForm(props: Omit<ComponentProps<typeof FormularioFiscal>, 'catalogos'>) {
+  const prov = useContext(ProveedorFiscal)
+  if (!tieneCapacidad(prov, 'datos_fiscales_editables')) return null
+  return <FormularioFiscal {...props} catalogos={tieneCapacidad(prov, 'catalogos_fiscales')} />
+}
+function FormularioFiscal({ org, actuales, vigentes, value, onCambio, disabled, nota, catalogos }: {
   org: string; actuales: FiscalesActuales; vigentes?: FiscalesActuales | null; value?: DatosFiscales; onCambio: (v: DatosFiscales | undefined) => void; disabled?: boolean; nota?: string
+  catalogos: boolean // sin catálogos del servidor se usan las listas completas locales
 }) {
-  const cat = useCatalogos(org)
+  const cat = useCatalogos(org, catalogos)
   const v = value ?? {}
   const efectivo = (k: Campo) => v[k] ?? vigentes?.[k] ?? actuales[k] ?? ''
   const emitir = (sig: DatosFiscales) => onCambio(Object.keys(sig).length ? sig : undefined)
