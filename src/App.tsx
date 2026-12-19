@@ -155,7 +155,7 @@ function App() {
           {/* ── Lista ── */}
           <section className="border border-slate-200 rounded-xl bg-white p-3 sm:p-4 min-w-0">
             <EncabezadoImpresion titulo="CFDI por timbrar" lineas={[
-              [todas ? 'Todas las facturas de Books' : 'Facturas de Prebills', lista?.momento === 'al_pagar' ? 'se timbra al cobrar (PUE)' : lista?.momento === 'al_facturar' ? 'se timbra al facturar (PPD)' : '',
+              [todas ? 'Todas las facturas de Books' : 'Facturas de Prebills', lista?.momento === 'al_pagar' ? 'se timbra al cobrar (PUE)' : lista?.momento === 'al_facturar' ? 'se timbra al facturar (PPD)' : lista?.momento === 'al_enviar' ? 'se timbra al enviar la factura' : '',
                 texto.trim() && `Búsqueda: "${texto.trim()}"`].filter(Boolean).join(' · '),
             ]} />
             <div className="flex flex-wrap items-center justify-between gap-2 mb-3 print:hidden">
