@@ -13,7 +13,7 @@ import { BarraAcciones, BotonesVistaPrevia, PanelAgrupado, PanelDivision } from 
 import { DatosFiscalesForm, fiscalesDeRespuesta as fiscalesDe, type FiscalesActuales } from '@/components/DatosFiscales'
 import { cn } from '@/lib/utils'
 import { gradientBtnCls, inputCls, useTheme } from '@/lib/ui'
-import {
+import { avisoAmbiente, esProduccion,
   borradorPath, coincide, esProveedorAptus, esperarTrabajo, etiquetaParte, formatFecha, formatMoney, getArchivo, getPendientes, getProveedor, MAX_AGRUPAR_UI, COLS_PENDIENTES, prepararFactura, timbrarFactura,
   type Cfdi, type OpcionesMoneda, type Pendiente, type Pendientes, type Preparado, type Proveedor, timbraEnPantallas
 } from '@/lib/cfdi'
@@ -123,7 +123,7 @@ function App() {
     const monedaCfdi = d.moneda_cfdi ?? d.moneda
     const total = formatMoney(d.totales?.cfdi?.total, monedaCfdi)
     const tc = d.tipo_cambio_info?.valor && (monedaCfdi !== 'MXN' || d.conversion) ? `\nTipo de cambio ${d.tipo_cambio_info.valor} (${d.tipo_cambio_info.fuente})${d.conversion ? ', convertido a MXN' : ''}` : ''
-    if (!window.confirm(`¿Timbrar el CFDI de ${d.invoice_number} por ${total}?\n\nReceptor: ${d.receptor?.nombre} (${d.receptor?.rfc})${d.receptor_fuente === 'solicitud' || (d.receptor_id && d.receptor_id !== 'principal') ? ' · razón social hija' : ''}\nMétodo ${d.metodo_pago} · forma ${d.forma_pago}${tc}\n\nModo prueba: no existe ante el SAT.`)) return
+    if (!window.confirm(`¿Timbrar el CFDI de ${d.invoice_number} por ${total}?\n\nReceptor: ${d.receptor?.nombre} (${d.receptor?.rfc})${d.receptor_fuente === 'solicitud' || (d.receptor_id && d.receptor_id !== 'principal') ? ' · razón social hija' : ''}\nMétodo ${d.metodo_pago} · forma ${d.forma_pago}${tc}\n\n${avisoAmbiente(esProduccion(prov.p))}`)) return
     busy.current = true; setTimbrando({ activo: true, c: null })
     try {
       const cu = opts.concepto_unico ?? d.opciones?.concepto_unico ?? undefined
@@ -214,7 +214,7 @@ function App() {
 
           {/* ── Vista previa ── */}
           <section ref={detalleRef} className="border border-slate-200 rounded-xl bg-white p-3 sm:p-4 min-w-0 print:hidden">
-            {agrupando && org ? <PanelAgrupado org={org} facturas={agrupadas} puedeTimbrar={puedeTimbrar} motivoSinTimbrar={motivoSinTimbrar} onTimbrado={() => { setMarcadas([]); void load() }} onQuitar={id => setMarcadas(m => m.filter(x => x !== id))} avisar={avisar} />
+            {agrupando && org ? <PanelAgrupado org={org} produccion={esProduccion(prov.p)} facturas={agrupadas} puedeTimbrar={puedeTimbrar} motivoSinTimbrar={motivoSinTimbrar} onTimbrado={() => { setMarcadas([]); void load() }} onQuitar={id => setMarcadas(m => m.filter(x => x !== id))} avisar={avisar} />
               : !sel ? <p className="text-sm text-slate-500 flex items-center gap-1.5"><Info className="w-4 h-4" />Elige una factura para ver cómo quedaría su CFDI, o marca varias del mismo cliente para timbrarlas en un solo CFDI.</p>
               : prep.loading && !d ? <p role="status" className="text-sm text-slate-600 flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin text-theme-text" />Armando el CFDI con los datos de Books…</p>
               : prep.error && !d ? <p role="alert" className="text-sm text-red-700">{prep.error}</p>
@@ -243,7 +243,7 @@ function App() {
                   </div>
                   {org && <SelectorReceptor org={org} clienteId={d.cliente?.id} value={opts.receptor_id} onCambio={v => cambiarMoneda({ ...opts, receptor_id: v, fiscales: undefined })} disabled={prep.loading || timbrando.activo} />}
                   {modoPanel !== 'completa' && org && sel ? (
-                    <PanelDivision key={sel + modoPanel} org={org} invoiceId={sel} d={d} tipo={modoPanel} opts={opts} setOpts={o => setOpts(o)} fiscalesBase={fiscalesBase ?? fiscalesDe(d)} puedeTimbrar={puedeTimbrar} motivoSinTimbrar={motivoSinTimbrar} onTimbrado={() => { void load(); void cargarPrep(sel, opts) }} avisar={avisar} />
+                    <PanelDivision key={sel + modoPanel} produccion={esProduccion(prov.p)} org={org} invoiceId={sel} d={d} tipo={modoPanel} opts={opts} setOpts={o => setOpts(o)} fiscalesBase={fiscalesBase ?? fiscalesDe(d)} puedeTimbrar={puedeTimbrar} motivoSinTimbrar={motivoSinTimbrar} onTimbrado={() => { void load(); void cargarPrep(sel, opts) }} avisar={avisar} />
                   ) : (<>
 
                   {resultado?.estado === 'vigente' && (

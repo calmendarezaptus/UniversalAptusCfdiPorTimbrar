@@ -7,7 +7,7 @@ import { Archivos, EstadoBadge, Mensajes, MonedaTc, SelectorReceptor, urlEmitido
 import { DatosFiscalesForm, fiscalesDeRespuesta, type FiscalesActuales } from '@/components/DatosFiscales'
 import { cn } from '@/lib/utils'
 import { gradientBtnCls, inputCls, labelCls } from '@/lib/ui'
-import {
+import { avisoAmbiente,
   abrirVistaPrevia, borradorAgrupado, borradorDivision, esperarTrabajo, etiquetaParte, formatMoney, idsDeTrabajo, MAX_PARTES_UI, nuevaSolicitud, partesPorConceptos, prepararAgrupado, prepararDivision, timbrarAgrupado,
   timbrarDivision, validarImportes,
   type Agrupado, type Cfdi, type CuerpoDivision, type FormatoBorrador, type Division, type OpcionesMoneda, type ParteSolicitud, type Pendiente, type Preparado, type ReceptorId,
@@ -103,9 +103,9 @@ const repartirIgual = (saldo: number, n: number) => {
 // ── Dividir una factura en varios CFDI ──
 // Por conceptos: cada línea va entera en una parte (p. ej. honorarios en una y gastos en otra).
 // Por importe: el usuario decide cuánto lleva cada parte (con IVA); lo que no se timbre queda como saldo.
-export function PanelDivision({ org, invoiceId, d, tipo, opts, setOpts, fiscalesBase, puedeTimbrar, motivoSinTimbrar = '', onTimbrado, avisar }: {
+export function PanelDivision({ org, invoiceId, d, tipo, opts, setOpts, fiscalesBase, puedeTimbrar, motivoSinTimbrar = '', produccion = false, onTimbrado, avisar }: {
   org: string; invoiceId: string; d: Preparado; tipo: 'conceptos' | 'importe'; opts: OpcionesMoneda; setOpts: (o: OpcionesMoneda) => void; fiscalesBase: FiscalesActuales
-  puedeTimbrar: boolean; motivoSinTimbrar?: string; onTimbrado: () => void; avisar: Aviso
+  puedeTimbrar: boolean; motivoSinTimbrar?: string; produccion?: boolean; onTimbrado: () => void; avisar: Aviso
 }) {
   const lineas = useMemo(() => (d.lineas ?? []).filter(l => l.timbrable && l.saldo > 0), [d.lineas])
   const fuera = useMemo(() => (d.lineas ?? []).filter(l => !l.timbrable || l.saldo <= 0), [d.lineas])
@@ -161,7 +161,7 @@ export function PanelDivision({ org, invoiceId, d, tipo, opts, setOpts, fiscales
     if (!p || !p.puede_timbrar || timbrando || (p.requiere_confirmar_tipo_cambio && !confirmarTc)) return
     const lista = p.partes.map(x => `  ${x.folio}: ${formatMoney(x.totales?.cfdi?.total, x.moneda_cfdi ?? p.moneda_cfdi)} a ${x.receptor?.nombre ?? '—'} (${x.receptor?.rfc ?? 'sin RFC'})`).join('\n')
     const queda = p.saldo_despues > 0 ? `\n\nQueda por timbrar: ${formatMoney(p.saldo_despues, p.moneda_factura)}` : ''
-    if (!window.confirm(`¿Timbrar ${p.partes.length} CFDI de ${p.invoice_number}?\n\n${lista}${queda}\n\nModo prueba: no existen ante el SAT.`)) return
+    if (!window.confirm(`¿Timbrar ${p.partes.length} CFDI de ${p.invoice_number}?\n\n${lista}${queda}\n\n${avisoAmbiente(produccion, true)}`)) return
     setTimbrando(true)
     try {
       const t = await timbrarDivision(org, invoiceId, cuerpo(), opts, confirmarTc, solicitud.current)
@@ -292,8 +292,8 @@ export function PanelDivision({ org, invoiceId, d, tipo, opts, setOpts, fiscales
 }
 
 // ── Agrupar varias facturas del mismo cliente en un CFDI ──
-export function PanelAgrupado({ org, facturas, puedeTimbrar, motivoSinTimbrar = '', onTimbrado, onQuitar, avisar }: {
-  org: string; facturas: Pendiente[]; puedeTimbrar: boolean; motivoSinTimbrar?: string; onTimbrado: () => void; onQuitar: (id: string) => void; avisar: Aviso
+export function PanelAgrupado({ org, facturas, puedeTimbrar, motivoSinTimbrar = '', produccion = false, onTimbrado, onQuitar, avisar }: {
+  org: string; facturas: Pendiente[]; puedeTimbrar: boolean; motivoSinTimbrar?: string; produccion?: boolean; onTimbrado: () => void; onQuitar: (id: string) => void; avisar: Aviso
 }) {
   const ids = facturas.map(f => f.invoice_id)
   const clientes = new Set(facturas.map(f => f.cliente_id))
@@ -324,7 +324,7 @@ export function PanelAgrupado({ org, facturas, puedeTimbrar, motivoSinTimbrar = 
   const p = previa.data
   const timbrar = async () => {
     if (!p || !p.puede_timbrar || timbrando || (p.requiere_confirmar_tipo_cambio && !confirmarTc)) return
-    if (!window.confirm(`¿Timbrar un CFDI (folio ${p.folio}) por ${formatMoney(p.totales.cfdi.total, p.moneda_cfdi)} con ${p.facturas.length} facturas?\n\n${p.facturas.map(f => f.invoice_number).join(', ')}\nReceptor: ${p.receptor?.nombre} (${p.receptor?.rfc})\n\nModo prueba: no existe ante el SAT.`)) return
+    if (!window.confirm(`¿Timbrar un CFDI (folio ${p.folio}) por ${formatMoney(p.totales.cfdi.total, p.moneda_cfdi)} con ${p.facturas.length} facturas?\n\n${p.facturas.map(f => f.invoice_number).join(', ')}\nReceptor: ${p.receptor?.nombre} (${p.receptor?.rfc})\n\n${avisoAmbiente(produccion)}`)) return
     setTimbrando(true)
     try {
       const t = await timbrarAgrupado(org, ids, consolidar, opts, confirmarTc, solicitud.current)
